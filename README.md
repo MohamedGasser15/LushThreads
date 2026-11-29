@@ -8,6 +8,7 @@
   [![ASP.NET Core MVC](https://img.shields.io/badge/ASP.NET%20Core%20MVC-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/apps/aspnet/mvc)
   [![SQL Server](https://img.shields.io/badge/Database-SQL%20Server%20%2B%20EF%20Core%2010-CC292B?style=for-the-badge&logo=microsoftsqlserver&logoColor=white)](https://www.microsoft.com/sql-server)
   [![xUnit Tests](https://img.shields.io/badge/Tests-181%20Passing-16A34A?style=for-the-badge&logo=xunit&logoColor=white)](#-testing)
+  [![LushThreads CI/CD](https://github.com/MohamedGasser15/LushThreads/actions/workflows/ci.yml/badge.svg)](https://github.com/MohamedGasser15/LushThreads/actions/workflows/ci.yml)
 
   <p align="center">
     <b>Full-stack clothing e-commerce platform built with ASP.NET Core 10.0 MVC, EF Core 10, SQL Server, and Clean Architecture.</b><br/>
@@ -21,6 +22,7 @@
     <a href="#-local-setup--configuration">Setup</a> •
     <a href="#-testing">Testing</a> •
     <a href="./Documentation/Architecture.md">Architecture Docs</a> •
+    <a href="./Documentation/CI-CD.md">CI/CD Guide</a> •
     <a href="./Documentation/Deployment.md">Deployment Guide</a>
   </p>
 

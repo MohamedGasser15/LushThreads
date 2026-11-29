@@ -59,4 +59,5 @@ Covers all 18 services (`AccountServiceTests`, `AdminActivityServiceTests`, `Bra
 ## Verified Execution Results & Scope Boundaries
 
 - **Latest Release Run:** `Passed: 181, Failed: 0, Skipped: 0, Total: 181` (`0` compiler warnings, `0` errors).
+- **CI Execution:** Executed automatically on `windows-latest` in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) after starting `(localdb)\MSSQLLocalDB`, uploading `.trx` results as the `test-results` artifact (`if: always()`). See [CI/CD Guide](../../Documentation/CI-CD.md).
 - **Important Distinction:** Unit and `WebApplicationFactory` tests mock external Stripe HTTP calls, SMTP (`IEmailSender`), and external OAuth callbacks. Live provider round-trips must be verified manually against real credentials/Stripe CLI.
