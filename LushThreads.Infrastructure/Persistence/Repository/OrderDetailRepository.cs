@@ -39,8 +39,8 @@ namespace LushThreads.Infrastructure.Persistence.Repository
         {
             var result = await _db.OrderDetails
                 .Include(od => od.OrderHeader)
-                .Where(od => od.OrderHeader.OrderDate >= cutoffDate)
-                .GroupBy(od => od.Product.Product_Name)
+                .Where(od => od.OrderHeader != null && od.Product != null && od.OrderHeader.OrderDate >= cutoffDate)
+                .GroupBy(od => od.Product != null ? od.Product.Product_Name : string.Empty)
                 .Select(g => new
                 {
                     ProductName = g.Key,
@@ -60,8 +60,8 @@ namespace LushThreads.Infrastructure.Persistence.Repository
         {
             return await _db.OrderDetails
                 .Include(od => od.OrderHeader)
-                .Where(od => od.OrderHeader.OrderDate >= cutoffDate)
-                .GroupBy(od => od.Product.Product_Name)
+                .Where(od => od.OrderHeader != null && od.Product != null && od.OrderHeader.OrderDate >= cutoffDate)
+                .GroupBy(od => od.Product != null ? od.Product.Product_Name : string.Empty)
                 .Select(g => new TopProductResult
                 {
                     ProductName = g.Key,
@@ -78,9 +78,9 @@ namespace LushThreads.Infrastructure.Persistence.Repository
             return await _db.OrderDetails
                 .Include(od => od.OrderHeader)
                 .Include(od => od.Product)
-                .ThenInclude(p => p.Category)
-                .Where(od => od.OrderHeader.OrderDate >= cutoffDate)
-                .GroupBy(od => od.Product.Category.Category_Name)
+                .ThenInclude(p => p != null ? p.Category : null)
+                .Where(od => od.OrderHeader != null && od.Product != null && od.Product.Category != null && od.OrderHeader.OrderDate >= cutoffDate)
+                .GroupBy(od => od.Product != null && od.Product.Category != null ? od.Product.Category.Category_Name : string.Empty)
                 .Select(g => new CategorySalesResult
                 {
                     CategoryName = g.Key,
@@ -101,19 +101,24 @@ namespace LushThreads.Infrastructure.Persistence.Repository
             var query = _db.OrderDetails
                 .Include(od => od.OrderHeader)
                 .Include(od => od.Product)
-                .Where(od => od.OrderHeader.OrderDate >= startDate && od.OrderHeader.OrderDate <= endDate);
+                .Where(od => od.OrderHeader != null && od.Product != null && od.OrderHeader.OrderDate >= startDate && od.OrderHeader.OrderDate <= endDate);
 
             if (filter.ProductId.HasValue)
                 query = query.Where(od => od.ProductId == filter.ProductId.Value);
 
             if (filter.CategoryId.HasValue)
-                query = query.Where(od => od.Product.Category_Id == filter.CategoryId.Value);
+                query = query.Where(od => od.Product != null && od.Product.Category_Id == filter.CategoryId.Value);
 
             if (!string.IsNullOrEmpty(filter.Country))
-                query = query.Where(od => od.OrderHeader.Country == filter.Country);
+                query = query.Where(od => od.OrderHeader != null && od.OrderHeader.Country == filter.Country);
 
             var results = await query
-                .GroupBy(od => new { od.ProductId, od.Product.Product_Name, od.Product.imgUrl })
+                .GroupBy(od => new
+                {
+                    od.ProductId,
+                    Product_Name = od.Product != null ? od.Product.Product_Name : string.Empty,
+                    imgUrl = od.Product != null ? od.Product.imgUrl : string.Empty
+                })
                 .Select(g => new TopProductItem
                 {
                     ProductName = g.Key.Product_Name,
@@ -134,17 +139,17 @@ namespace LushThreads.Infrastructure.Persistence.Repository
             var query = _db.OrderDetails
                 .Include(od => od.OrderHeader)
                 .Include(od => od.Product)
-                .ThenInclude(p => p.Category)
-                .Where(od => od.OrderHeader.OrderDate >= startDate && od.OrderHeader.OrderDate <= endDate);
+                .ThenInclude(p => p != null ? p.Category : null)
+                .Where(od => od.OrderHeader != null && od.Product != null && od.Product.Category != null && od.OrderHeader.OrderDate >= startDate && od.OrderHeader.OrderDate <= endDate);
 
             if (filter.CategoryId.HasValue)
-                query = query.Where(od => od.Product.Category_Id == filter.CategoryId.Value);
+                query = query.Where(od => od.Product != null && od.Product.Category_Id == filter.CategoryId.Value);
 
             if (!string.IsNullOrEmpty(filter.Country))
-                query = query.Where(od => od.OrderHeader.Country == filter.Country);
+                query = query.Where(od => od.OrderHeader != null && od.OrderHeader.Country == filter.Country);
 
             var results = await query
-                .GroupBy(od => od.Product.Category.Category_Name)
+                .GroupBy(od => od.Product != null && od.Product.Category != null ? od.Product.Category.Category_Name : string.Empty)
                 .Select(g => new CategorySalesItem
                 {
                     CategoryName = g.Key,

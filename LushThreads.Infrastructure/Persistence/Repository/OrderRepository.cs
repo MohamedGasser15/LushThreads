@@ -94,7 +94,21 @@ namespace LushThreads.Infrastructure.Persistence.Repository
         /// <inheritdoc />
         public async Task<List<RevenueTrendItem>> GetRevenueTrendAsync(DateTime startDate, DateTime endDate, OrderAnalyticsFilter filter, string interval)
         {
-            var query = BuildFilteredQuery(startDate, endDate, filter);
+            var query = BuildFilteredQuery(startDate, endDate, filter)
+                .AsNoTracking()
+                .Where(o => o.OrderDate >= startDate && o.OrderDate <= endDate);
+
+            // Fetch all matching order monetary fields in a single SQL query instead of 1 query per bucket
+            var rows = await query
+                .Select(o => new
+                {
+                    o.OrderDate,
+                    o.OrderTotal,
+                    o.Subtotal,
+                    o.ShippingFee,
+                    o.Tax
+                })
+                .ToListAsync();
 
             var results = new List<RevenueTrendItem>();
             var currentDate = startDate;
@@ -103,26 +117,30 @@ namespace LushThreads.Infrastructure.Persistence.Repository
             {
                 var (nextDate, label) = GetNextInterval(currentDate, interval);
 
-                var ordersInPeriod = await query
-                    .Where(o => o.OrderDate >= currentDate && o.OrderDate < nextDate)
-                    .Select(o => new
+                decimal revenue = 0m, subtotal = 0m, shipping = 0m, taxes = 0m;
+                int count = 0;
+
+                foreach (var r in rows)
+                {
+                    if (r.OrderDate >= currentDate && r.OrderDate < nextDate)
                     {
-                        o.OrderTotal,
-                        o.Subtotal,
-                        o.ShippingFee,
-                        o.Tax
-                    })
-                    .ToListAsync();
+                        revenue += r.OrderTotal;
+                        subtotal += r.Subtotal;
+                        shipping += r.ShippingFee;
+                        taxes += r.Tax;
+                        count++;
+                    }
+                }
 
                 results.Add(new RevenueTrendItem
                 {
                     Period = currentDate,
                     Label = label,
-                    Revenue = ordersInPeriod.Sum(o => o.OrderTotal),
-                    Subtotal = ordersInPeriod.Sum(o => o.Subtotal),
-                    ShippingFees = ordersInPeriod.Sum(o => o.ShippingFee),
-                    Taxes = ordersInPeriod.Sum(o => o.Tax),
-                    OrderCount = ordersInPeriod.Count
+                    Revenue = revenue,
+                    Subtotal = subtotal,
+                    ShippingFees = shipping,
+                    Taxes = taxes,
+                    OrderCount = count
                 });
 
                 currentDate = nextDate;
@@ -203,7 +221,11 @@ namespace LushThreads.Infrastructure.Persistence.Repository
         {
             var query = BuildFilteredQuery(startDate, endDate, filter);
 
-            var results = await query
+            var rows = await query
+                .Select(o => new { o.OrderDate, o.OrderTotal })
+                .ToListAsync();
+
+            var results = rows
                 .GroupBy(o => o.OrderDate.DayOfWeek)
                 .Select(g => new DayOfWeekSales
                 {
@@ -211,7 +233,7 @@ namespace LushThreads.Infrastructure.Persistence.Repository
                     Revenue = g.Sum(o => o.OrderTotal),
                     OrderCount = g.Count()
                 })
-                .ToListAsync();
+                .ToList();
 
             return results;
         }
@@ -266,6 +288,8 @@ namespace LushThreads.Infrastructure.Persistence.Repository
             };
         }
 
+        private static readonly SemaphoreSlim InMemoryOrderLock = new(1, 1);
+
         private int GetWeekOfMonth(DateTime date)
         {
             date = date.Date;
@@ -277,6 +301,114 @@ namespace LushThreads.Infrastructure.Persistence.Repository
                 firstMonday = firstDayOfMonth.AddDays((DayOfWeek.Monday + 7 - firstDayOfMonth.DayOfWeek) % 7);
             }
             return (date - firstMonday).Days / 7 + 1;
+        }
+
+        public async Task<bool> TryTransitionOrderStatusAsync(
+            int orderId,
+            string expectedOrderStatus,
+            string newOrderStatus,
+            string? newPaymentStatus = null,
+            DateTime? paymentDate = null,
+            DateTime? shippingDate = null,
+            string? sessionId = null,
+            string? paymentIntentId = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (_db.Database.IsRelational())
+            {
+                var rows = await _db.OrderHeaders
+                    .Where(o => o.Id == orderId && o.OrderStatus == expectedOrderStatus)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(o => o.OrderStatus, newOrderStatus)
+                        .SetProperty(o => o.PaymentStatus, o => newPaymentStatus ?? o.PaymentStatus)
+                        .SetProperty(o => o.PaymentDate, o => paymentDate ?? o.PaymentDate)
+                        .SetProperty(o => o.ShippingDate, o => shippingDate ?? o.ShippingDate)
+                        .SetProperty(o => o.SessionId, o => sessionId ?? o.SessionId)
+                        .SetProperty(o => o.PaymentIntentId, o => paymentIntentId ?? o.PaymentIntentId),
+                        cancellationToken);
+
+                DetachTrackedOrder(orderId);
+                return rows == 1;
+            }
+
+            await InMemoryOrderLock.WaitAsync(cancellationToken);
+            try
+            {
+                var order = await _db.OrderHeaders.FirstOrDefaultAsync(
+                    o => o.Id == orderId && o.OrderStatus == expectedOrderStatus,
+                    cancellationToken);
+
+                if (order == null)
+                    return false;
+
+                order.OrderStatus = newOrderStatus;
+                if (newPaymentStatus != null) order.PaymentStatus = newPaymentStatus;
+                if (paymentDate.HasValue) order.PaymentDate = paymentDate.Value;
+                if (shippingDate.HasValue) order.ShippingDate = shippingDate.Value;
+                if (sessionId != null) order.SessionId = sessionId;
+                if (paymentIntentId != null) order.PaymentIntentId = paymentIntentId;
+
+                await _db.SaveChangesAsync(cancellationToken);
+                DetachTrackedOrder(orderId);
+                return true;
+            }
+            finally
+            {
+                InMemoryOrderLock.Release();
+            }
+        }
+
+        public async Task<bool> TryTransitionPaymentStatusAsync(
+            int orderId,
+            string expectedPaymentStatus,
+            string newPaymentStatus,
+            string? newOrderStatus = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (_db.Database.IsRelational())
+            {
+                var rows = await _db.OrderHeaders
+                    .Where(o => o.Id == orderId && o.PaymentStatus == expectedPaymentStatus)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(o => o.PaymentStatus, newPaymentStatus)
+                        .SetProperty(o => o.OrderStatus, o => newOrderStatus ?? o.OrderStatus),
+                        cancellationToken);
+
+                DetachTrackedOrder(orderId);
+                return rows == 1;
+            }
+
+            await InMemoryOrderLock.WaitAsync(cancellationToken);
+            try
+            {
+                var order = await _db.OrderHeaders.FirstOrDefaultAsync(
+                    o => o.Id == orderId && o.PaymentStatus == expectedPaymentStatus,
+                    cancellationToken);
+
+                if (order == null)
+                    return false;
+
+                order.PaymentStatus = newPaymentStatus;
+                if (newOrderStatus != null) order.OrderStatus = newOrderStatus;
+
+                await _db.SaveChangesAsync(cancellationToken);
+                DetachTrackedOrder(orderId);
+                return true;
+            }
+            finally
+            {
+                InMemoryOrderLock.Release();
+            }
+        }
+
+        private void DetachTrackedOrder(int orderId)
+        {
+            foreach (var entry in _db.ChangeTracker.Entries<OrderHeader>()
+                .Where(e => e.Entity.Id == orderId)
+                .ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
         }
 
         #endregion

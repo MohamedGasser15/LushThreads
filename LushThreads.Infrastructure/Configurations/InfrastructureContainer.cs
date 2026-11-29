@@ -1,6 +1,8 @@
+using LushThreads.Application.Interfaces;
+using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Domain.Entites;
 using LushThreads.Infrastructure.Data;
-using LushThreads.Application.Interfaces;
+using LushThreads.Infrastructure.Persistence;
 using LushThreads.Infrastructure.Persistence.Repository;
 using LushThreads.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
@@ -34,6 +36,12 @@ namespace LushThreads.Infrastructure.Configurations
                 .AddEntityFrameworkStores<ApplicationDbContext>()
                 .AddDefaultTokenProviders();
 
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.LoginPath = "/Customer/Account/Login";
+                options.LogoutPath = "/Customer/Account/Logout";
+            });
+
             // Configure Identity options (password rules, user settings)
             services.Configure<IdentityOptions>(options =>
             {
@@ -64,6 +72,11 @@ namespace LushThreads.Infrastructure.Configurations
             services.AddScoped<IPaymentMethodRepository, PaymentMethodRepository>();
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<IRoleRepository, RoleRepository>();
+            services.AddScoped<IOtpVerificationRepository, OtpVerificationRepository>();
+            services.AddScoped<IAppTransactionManager, AppTransactionManager>();
+            services.AddScoped<IStripePaymentGateway, StripePaymentGateway>();
+            services.AddScoped<IStripeWebhookVerifier, StripeWebhookVerifier>();
+            services.AddScoped<IProductImageStorage, LocalProductImageStorage>();
             services.AddTransient<IEmailSender, EmailSender>();
             return services;
         }

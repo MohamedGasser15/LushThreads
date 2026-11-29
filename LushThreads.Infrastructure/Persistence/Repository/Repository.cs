@@ -33,11 +33,6 @@ namespace LushThreads.Infrastructure.Persistence.Repository
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             this.dbSet = _db.Set<T>();
         }
-
-        public Repository(ApplicationDbContext db)
-        {
-            _db = db;
-        }
         #endregion
 
         #region Read Operations
@@ -231,6 +226,16 @@ namespace LushThreads.Infrastructure.Persistence.Repository
                 throw;
             }
         }
+
+        public async Task<int> CountAsync(Expression<Func<T, bool>>? filter = null, CancellationToken cancellationToken = default)
+        {
+            IQueryable<T> query = dbSet.AsNoTracking();
+            if (filter != null)
+            {
+                query = query.Where(filter);
+            }
+            return await query.CountAsync(cancellationToken);
+        }
         #endregion
 
         #region Create Operations
@@ -267,6 +272,7 @@ namespace LushThreads.Infrastructure.Persistence.Repository
             }
             catch (Exception ex)
             {
+                _db.Entry(entity).State = EntityState.Detached;
                 _logger.LogError(ex, "Error occurred in {OperationName} for entity type {EntityType}",
                     operationName, typeof(T).Name);
                 throw;
