@@ -352,14 +352,19 @@ jobs:
 
           $sourcePath = (Resolve-Path "./deploy-package").Path
           $sitePath = $env:MSDEPLOY_SITE_PATH.Trim()
+          $username = $env:MSDEPLOY_USERNAME.Trim()
+          $password = $env:MSDEPLOY_PASSWORD
+          $escapedPassword = $password.Replace('"', '\"')
 
           # -allowUntrusted is intentionally omitted to enforce strict TLS certificate validation.
           # -enableRule:DoNotDeleteRule preserves uploaded product images and server-side configuration.
           # -enableRule:AppOffline safely stops and restarts the IIS app pool during file sync.
+          # Construct explicit argument array and pass via ProcessStartInfo.Arguments so pwsh
+          # ($PSNativeCommandArgumentPassing) does not re-quote embedded double-quotes.
           $msdeployArgs = @(
             "-verb:sync",
             "-source:contentPath=`"$sourcePath`"",
-            "-dest:contentPath=`"$sitePath`",computerName=`"$computerName`",userName=`"$($env:MSDEPLOY_USERNAME.Trim())`",password=`"$($env:MSDEPLOY_PASSWORD)`",authType=`"Basic`"",
+            "-dest:contentPath=`"$sitePath`",computerName=`"$computerName`",userName=`"$username`",password=`"$escapedPassword`",authType=`"Basic`"",
             "-enableRule:DoNotDeleteRule",
             "-enableRule:AppOffline",
             "-skip:objectName=filePath,absolutePath=`".*appsettings(\.Production)?\.json`"",
@@ -367,10 +372,31 @@ jobs:
             "-retryAttempts:2"
           )
 
-          & $env:MSDEPLOY_PATH @msdeployArgs
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::MSDeploy failed with exit code $LASTEXITCODE. Check TLS trust, WMSVC reachability, and Web Deploy credentials without disabling certificate validation."
-            exit $LASTEXITCODE
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = $env:MSDEPLOY_PATH
+          $psi.Arguments = ($msdeployArgs -join " ")
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $psi.CreateNoWindow = $true
+
+          $proc = [System.Diagnostics.Process]::Start($psi)
+          $stdout = $proc.StandardOutput.ReadToEnd()
+          $stderr = $proc.StandardError.ReadToEnd()
+          $proc.WaitForExit()
+
+          if (-not [string]::IsNullOrWhiteSpace($stdout)) {
+            $safeStdout = $stdout.Replace($password, "***")
+            Write-Host $safeStdout
+          }
+          if (-not [string]::IsNullOrWhiteSpace($stderr)) {
+            $safeStderr = $stderr.Replace($password, "***")
+            Write-Host $safeStderr
+          }
+
+          if ($proc.ExitCode -ne 0) {
+            Write-Host "::error::MSDeploy failed with exit code $($proc.ExitCode). Check TLS trust, WMSVC reachability, and Web Deploy credentials without disabling certificate validation."
+            exit $proc.ExitCode
           }
           Write-Host "MSDeploy sync completed successfully."
 
