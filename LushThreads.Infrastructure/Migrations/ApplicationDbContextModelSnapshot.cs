@@ -17,12 +17,12 @@ namespace LushThreads.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("Clothes_Models.Models.AdminActivity", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.AdminActivity", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -54,7 +54,7 @@ namespace LushThreads.Migrations
                     b.ToTable("AdminActivities");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.Brand", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.Brand", b =>
                 {
                     b.Property<int>("Brand_Id")
                         .ValueGeneratedOnAdd()
@@ -88,7 +88,7 @@ namespace LushThreads.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.CartItem", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.CartItem", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -104,7 +104,8 @@ namespace LushThreads.Migrations
 
                     b.Property<string>("Size")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("UserId")
                         .IsRequired()
@@ -114,12 +115,17 @@ namespace LushThreads.Migrations
 
                     b.HasIndex("ProductId");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "ProductId", "Size")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CartItems_UserId_ProductId_Size");
 
-                    b.ToTable("CartItems");
+                    b.ToTable("CartItems", t =>
+                        {
+                            t.HasCheckConstraint("CK_CartItems_Quantity_Positive", "[Quantity] > 0");
+                        });
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.Category", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.Category", b =>
                 {
                     b.Property<int>("Category_Id")
                         .ValueGeneratedOnAdd()
@@ -158,7 +164,7 @@ namespace LushThreads.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.OrderDetail", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.OrderDetail", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -177,10 +183,12 @@ namespace LushThreads.Migrations
 
                     b.Property<string>("Size")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
-                    b.Property<double>("price")
-                        .HasColumnType("float");
+                    b.Property<decimal>("price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.HasKey("Id");
 
@@ -191,7 +199,7 @@ namespace LushThreads.Migrations
                     b.ToTable("OrderDetails");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.OrderHeader", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.OrderHeader", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -218,10 +226,12 @@ namespace LushThreads.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<string>("OrderStatus")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
-                    b.Property<double>("OrderTotal")
-                        .HasColumnType("float");
+                    b.Property<decimal>("OrderTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<DateTime>("PaymentDate")
                         .HasColumnType("datetime2");
@@ -230,10 +240,12 @@ namespace LushThreads.Migrations
                         .HasColumnType("date");
 
                     b.Property<string>("PaymentIntentId")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
 
                     b.Property<string>("PaymentStatus")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<string>("PhoneNumber")
                         .IsRequired()
@@ -244,35 +256,98 @@ namespace LushThreads.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("SessionId")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
 
                     b.Property<DateTime>("ShippingDate")
                         .HasColumnType("datetime2");
 
-                    b.Property<double>("ShippingFee")
-                        .HasColumnType("float");
+                    b.Property<decimal>("ShippingFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("StreetAddress")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<double>("Subtotal")
-                        .HasColumnType("float");
+                    b.Property<decimal>("Subtotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
-                    b.Property<double>("Tax")
-                        .HasColumnType("float");
+                    b.Property<decimal>("Tax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("TrackingNumber")
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ApplicationUserId");
+                    b.HasIndex("OrderStatus")
+                        .HasDatabaseName("IX_OrderHeaders_OrderStatus");
+
+                    b.HasIndex("PaymentIntentId")
+                        .HasDatabaseName("IX_OrderHeaders_PaymentIntentId")
+                        .HasFilter("[PaymentIntentId] IS NOT NULL");
+
+                    b.HasIndex("SessionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_OrderHeaders_SessionId")
+                        .HasFilter("[SessionId] IS NOT NULL");
+
+                    b.HasIndex("ApplicationUserId", "OrderDate")
+                        .HasDatabaseName("IX_OrderHeaders_UserId_OrderDate");
 
                     b.ToTable("OrderHeaders");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.PaymentMethod", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.OtpVerification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("InvalidatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Target")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("UserId", "Purpose", "ConsumedAt", "InvalidatedAt");
+
+                    b.ToTable("OtpVerifications");
+                });
+
+            modelBuilder.Entity("LushThreads.Domain.Entites.PaymentMethod", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -339,7 +414,7 @@ namespace LushThreads.Migrations
                     b.ToTable("PaymentMethods");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.Product", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.Product", b =>
                 {
                     b.Property<int>("Product_Id")
                         .ValueGeneratedOnAdd()
@@ -373,6 +448,7 @@ namespace LushThreads.Migrations
                         .HasColumnType("nvarchar(100)");
 
                     b.Property<decimal>("Product_Price")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<int>("Product_Rating")
@@ -391,6 +467,9 @@ namespace LushThreads.Migrations
 
                     b.HasIndex("brand_Id");
 
+                    b.HasIndex("IsFeatured", "DateAdded")
+                        .HasDatabaseName("IX_Products_IsFeatured_DateAdded");
+
                     b.ToTable("Products");
 
                     b.HasData(
@@ -398,7 +477,7 @@ namespace LushThreads.Migrations
                         {
                             Product_Id = 1,
                             Category_Id = 1,
-                            DateAdded = new DateTime(2025, 4, 30, 23, 2, 46, 960, DateTimeKind.Local).AddTicks(4944),
+                            DateAdded = new DateTime(2026, 11, 29, 14, 21, 12, 443, DateTimeKind.Local).AddTicks(4648),
                             IsFeatured = false,
                             Product_Color = "Black",
                             Product_Description = "Black T-Shirt Nike",
@@ -412,7 +491,7 @@ namespace LushThreads.Migrations
                         {
                             Product_Id = 2,
                             Category_Id = 2,
-                            DateAdded = new DateTime(2025, 4, 30, 23, 2, 46, 960, DateTimeKind.Local).AddTicks(5049),
+                            DateAdded = new DateTime(2026, 11, 29, 14, 21, 12, 445, DateTimeKind.Local).AddTicks(8040),
                             IsFeatured = false,
                             Product_Color = "Red",
                             Product_Description = "Red Pantalon Adidas",
@@ -426,7 +505,7 @@ namespace LushThreads.Migrations
                         {
                             Product_Id = 3,
                             Category_Id = 3,
-                            DateAdded = new DateTime(2025, 4, 30, 23, 2, 46, 960, DateTimeKind.Local).AddTicks(5051),
+                            DateAdded = new DateTime(2026, 11, 29, 14, 21, 12, 445, DateTimeKind.Local).AddTicks(8074),
                             IsFeatured = false,
                             Product_Color = "Yellow",
                             Product_Description = "Yellow Shorts Puma",
@@ -438,7 +517,7 @@ namespace LushThreads.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.SecurityActivity", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.SecurityActivity", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -468,7 +547,7 @@ namespace LushThreads.Migrations
                     b.ToTable("SecurityActivities");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.Stock", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.Stock", b =>
                 {
                     b.Property<int>("Stock_Id")
                         .ValueGeneratedOnAdd()
@@ -484,18 +563,24 @@ namespace LushThreads.Migrations
 
                     b.Property<string>("Size")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.HasKey("Stock_Id");
 
-                    b.HasIndex("Product_Id");
+                    b.HasIndex("Product_Id", "Size")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Stocks_ProductId_Size");
 
-                    b.ToTable("Stocks");
+                    b.ToTable("Stocks", t =>
+                        {
+                            t.HasCheckConstraint("CK_Stocks_Quantity_NonNegative", "[Quantity] >= 0");
+                        });
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.UserDevice", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.UserDevice", b =>
                 {
-                    b.Property<Guid?>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
@@ -657,7 +742,7 @@ namespace LushThreads.Migrations
 
                     b.ToTable("AspNetUsers", (string)null);
 
-                    b.HasDiscriminator().HasValue("IdentityUser");
+                    b.HasDiscriminator<string>("Discriminator").HasValue("IdentityUser");
 
                     b.UseTphMappingStrategy();
                 });
@@ -743,7 +828,7 @@ namespace LushThreads.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.ApplicationUser", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.ApplicationUser", b =>
                 {
                     b.HasBaseType("Microsoft.AspNetCore.Identity.IdentityUser");
 
@@ -782,15 +867,14 @@ namespace LushThreads.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("StripeCustomerId")
-                        .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.HasDiscriminator().HasValue("ApplicationUser");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.AdminActivity", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.AdminActivity", b =>
                 {
-                    b.HasOne("Clothes_Models.Models.ApplicationUser", "User")
+                    b.HasOne("LushThreads.Domain.Entites.ApplicationUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -799,15 +883,15 @@ namespace LushThreads.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.CartItem", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.CartItem", b =>
                 {
-                    b.HasOne("Clothes_Models.Models.Product", "Product")
+                    b.HasOne("LushThreads.Domain.Entites.Product", "Product")
                         .WithMany()
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Clothes_Models.Models.ApplicationUser", "User")
+                    b.HasOne("LushThreads.Domain.Entites.ApplicationUser", "User")
                         .WithMany("CartItems")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -818,27 +902,27 @@ namespace LushThreads.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.Category", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.Category", b =>
                 {
-                    b.HasOne("Clothes_Models.Models.Category", "ParentCategory")
+                    b.HasOne("LushThreads.Domain.Entites.Category", "ParentCategory")
                         .WithMany("Subcategories")
                         .HasForeignKey("ParentCategoryId");
 
                     b.Navigation("ParentCategory");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.OrderDetail", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.OrderDetail", b =>
                 {
-                    b.HasOne("Clothes_Models.Models.OrderHeader", "OrderHeader")
+                    b.HasOne("LushThreads.Domain.Entites.OrderHeader", "OrderHeader")
                         .WithMany()
                         .HasForeignKey("OrderHeaderId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Clothes_Models.Models.Product", "Product")
+                    b.HasOne("LushThreads.Domain.Entites.Product", "Product")
                         .WithMany("OrderDetails")
                         .HasForeignKey("ProductId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("OrderHeader");
@@ -846,20 +930,31 @@ namespace LushThreads.Migrations
                     b.Navigation("Product");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.OrderHeader", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.OrderHeader", b =>
                 {
-                    b.HasOne("Clothes_Models.Models.ApplicationUser", "ApplicationUser")
+                    b.HasOne("LushThreads.Domain.Entites.ApplicationUser", "ApplicationUser")
                         .WithMany()
                         .HasForeignKey("ApplicationUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("ApplicationUser");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.PaymentMethod", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.OtpVerification", b =>
                 {
-                    b.HasOne("Clothes_Models.Models.ApplicationUser", "User")
+                    b.HasOne("LushThreads.Domain.Entites.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("LushThreads.Domain.Entites.PaymentMethod", b =>
+                {
+                    b.HasOne("LushThreads.Domain.Entites.ApplicationUser", "User")
                         .WithMany("PaymentMethods")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -868,15 +963,15 @@ namespace LushThreads.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.Product", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.Product", b =>
                 {
-                    b.HasOne("Clothes_Models.Models.Category", "Category")
+                    b.HasOne("LushThreads.Domain.Entites.Category", "Category")
                         .WithMany()
                         .HasForeignKey("Category_Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Clothes_Models.Models.Brand", "Brand")
+                    b.HasOne("LushThreads.Domain.Entites.Brand", "Brand")
                         .WithMany()
                         .HasForeignKey("brand_Id")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -887,9 +982,9 @@ namespace LushThreads.Migrations
                     b.Navigation("Category");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.Stock", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.Stock", b =>
                 {
-                    b.HasOne("Clothes_Models.Models.Product", "Product")
+                    b.HasOne("LushThreads.Domain.Entites.Product", "Product")
                         .WithMany("Stocks")
                         .HasForeignKey("Product_Id")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -898,9 +993,9 @@ namespace LushThreads.Migrations
                     b.Navigation("Product");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.UserDevice", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.UserDevice", b =>
                 {
-                    b.HasOne("Clothes_Models.Models.ApplicationUser", "User")
+                    b.HasOne("LushThreads.Domain.Entites.ApplicationUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId");
 
@@ -958,19 +1053,19 @@ namespace LushThreads.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.Category", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.Category", b =>
                 {
                     b.Navigation("Subcategories");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.Product", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.Product", b =>
                 {
                     b.Navigation("OrderDetails");
 
                     b.Navigation("Stocks");
                 });
 
-            modelBuilder.Entity("Clothes_Models.Models.ApplicationUser", b =>
+            modelBuilder.Entity("LushThreads.Domain.Entites.ApplicationUser", b =>
                 {
                     b.Navigation("CartItems");
 

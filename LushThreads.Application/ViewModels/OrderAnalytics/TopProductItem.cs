@@ -8,9 +8,9 @@ namespace LushThreads.Application.ViewModels.OrderAnalytics
 {
     public class TopProductItem
     {
-        public string ProductName { get; set; }
-        public string ImageUrl { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public string ImageUrl { get; set; } = string.Empty;
         public int QuantitySold { get; set; }
-        public double Revenue { get; set; }
+        public decimal Revenue { get; set; }
     }
 }

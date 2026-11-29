@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" role="img" aria-label="LushThreads Product Placeholder">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f3f4f6" />
+      <stop offset="100%" stop-color="#e5e7eb" />
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)" />
+  <g fill="none" stroke="#088178" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" opacity="0.65">
+    <path d="M210 190 L260 165 C275 185 325 185 340 165 L390 190 L435 250 L395 280 L370 250 L370 430 L230 430 L230 250 L205 280 L165 250 Z" />
+  </g>
+  <text x="300" y="495" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="600" fill="#4b5563" letter-spacing="2">LUSHTHREADS</text>
+</svg>

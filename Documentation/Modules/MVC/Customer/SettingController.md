@@ -4,112 +4,72 @@
 
 ## Overview
 
-### Purpose
-Manages persistent customer preferences (`PreferredLanguage`, `Currency`, `PaymentMehtod`, `PreferredCarriers`) and two-slot shipping address management (Primary `StreetAddress` & Secondary `StreetAddress2`), alongside Shipping, Notifications, and Privacy info views.
+### Module Responsibility
+`SettingController` (`LushThreads/Areas/Customer/Controllers/SettingController.cs`) manages persistent customer preferences (language, currency, default payment method, preferred carriers) and dual-slot shipping address management (Primary `StreetAddress` and Secondary `StreetAddress2`), plus Shipping, Notifications, and Privacy informational views.
 
 ### Business Objective
-Persist user defaults across sessions and checkout visits so customers can switch addresses, carriers, and payment preferences in one click.
+Persist customer shopping and checkout defaults across sessions so preferences and addresses are pre-selected during checkout.
 
 ---
 
-## Module Architecture
+## Dependencies & Responsibilities
 
-```
-Presentation           Areas/Customer/Views/Setting/Index.cshtml (352 lines)
-                       Areas/Customer/Views/Setting/Shipping.cshtml (302 lines)
-                       Areas/Customer/Views/Setting/Notifications.cshtml (295 lines)
-                       Areas/Customer/Views/Setting/Privacy.cshtml (265 lines)
-                       Areas/Customer/Views/Shared/_SettingLayout.cshtml (376 lines)
-Controller             SettingController : BaseController (260 lines, 12 actions)
-Application            ISettingService -> SettingService (278 lines)
-                       IAdminActivityService -> AdminActivityService
-```
-
-### Dependencies (`:17-18`)
-`ISettingService`, `IAdminActivityService` (plus inherited `_userManager` and `_deviceTrackingService`).
+| Dependency | Responsibility |
+|---|---|
+| `BaseController` (`_userManager`, `_deviceTrackingService`) | Resolves the authenticated `userId` via `_userManager.GetUserId(User)` |
+| `ISettingService` | Reads and updates user preference fields and primary/secondary shipping addresses |
+| `IAdminActivityService` | Logs account setting audit entries |
 
 ---
 
-## Folder Structure
+## Endpoints & Route Surface
 
-```
-Areas/Customer/Controllers/
-└── SettingController.cs                    # 260 lines — 12 actions
+**Area:** `[Area("Customer")]` · **Authorization:** `[Authorize]` · **CSRF Protection:** Global `AutoValidateAntiforgeryTokenAttribute` validates all `POST` actions.
 
-Areas/Customer/Views/Setting/               # 4 Razor views
-├── Index.cshtml                            # 352 lines — Language, Currency, Payment, Preferred Carriers
-├── Shipping.cshtml                         # 302 lines — Primary/Secondary address cards & swap/delete
-├── Notifications.cshtml                    # 295 lines — Notification preferences UI
-└── Privacy.cshtml                          # 265 lines — Privacy & data policy UI
-```
+| Action | HTTP | Parameters | Behavior |
+|---|---|---|---|
+| `Index` | `GET` | — | Renders `Setting/Index.cshtml` for the authenticated user |
+| `ChangeLanguage` | `POST` | `string PreferredLanguage` | Updates `PreferredLanguage` |
+| `ChangeCurrency` | `POST` | `string Currency` | Updates `Currency` |
+| `ChangePayment` | `POST` | `string PaymentMethod` | Updates `PaymentMehtod` *(entity column name)* |
+| `ChangePreferredCarriers` | `POST` | `string PreferredCarriers` | Updates `PreferredCarriers` |
+| `UpdatePrimaryAddress` | `POST` | `string addressValue` | Updates `StreetAddress` for the authenticated user |
+| `UpdateSecondaryAddress` | `POST` | `string addressValue` | Updates `StreetAddress2` for the authenticated user |
+| `SetPrimaryAddress` | `POST` | — | Swaps `StreetAddress` and `StreetAddress2` for the authenticated user |
+| `DeleteSecondaryAddress` | `POST` | — | Clears `StreetAddress2` for the authenticated user |
+| `Shipping` | `GET` | — | Renders `Setting/Shipping.cshtml` |
+| `Notifications` | `GET` | — | Renders `Setting/Notifications.cshtml` |
+| `Privacy` | `GET` | — | Renders `Setting/Privacy.cshtml` |
 
 ---
 
-## Database Design
-
-Persists changes directly on `AspNetUsers` (`ApplicationUser`): `PreferredLanguage`, `Currency`, `PaymentMehtod` *(typo in entity)*, `PreferredCarriers`, `StreetAddress`, `StreetAddress2`, `SelectedAddress`, and logs activity strings into `AdminActivities`.
-
----
-
-## Internal Workflows & Runtime Behavior
-
-### Workflow 1: Preference Toggles (`:60-147`)
+## Request & Execution Flows
 
 ```mermaid
 flowchart LR
-    A[POST ChangeLanguage / Currency / Payment / Carriers] --> B[Resolve current User]
-    B --> C[SettingService.UpdateUserPropertyAsync]
-    C --> D[UserManager.UpdateAsync]
-    C --> E[Log AdminActivity]
-    D --> F[Redirect Setting/Index]
+    A[POST Preference or Address Action] --> B[Resolve userId from _userManager.GetUserId User]
+    B --> C[SettingService updates ApplicationUser]
+    C --> D[Log Activity via IAdminActivityService]
+    D --> E[Redirect Setting/Index or Setting/Shipping]
 ```
 
-### Workflow 2: Dual-Address Swap & Deletion (`:149-235`)
-1. `UpdatePrimaryAddress(userId, addressValue)` (`:151`): Updates `StreetAddress`.
-2. `UpdateSecondaryAddress(userId, addressValue)` (`:173`): Updates `StreetAddress2`.
-3. `SetPrimaryAddress(userId)` (`:195`): Swaps `StreetAddress` and `StreetAddress2` so the secondary becomes primary (`SettingService.cs:210`).
-4. `DeleteSecondaryAddress(userId)` (`:217`): Clears `StreetAddress2` (`null`).
+---
+
+## Security & Design Decisions
+
+- **IDOR Prevention:** Address mutation actions (`UpdatePrimaryAddress`, `UpdateSecondaryAddress`, `SetPrimaryAddress`, `DeleteSecondaryAddress`) do **not** accept a `userId` parameter from form/query inputs; they derive the target user exclusively from `_userManager.GetUserId(User)`.
+- **Global Anti-Forgery Enforcement:** All `POST` preference and address mutations are automatically protected by the global `AutoValidateAntiforgeryTokenAttribute` filter configured in [`Program.cs`](../Program.md).
 
 ---
 
-## Controllers & Endpoints
+## Database Interactions & Error Handling
 
-**Route:** `/Customer/Setting/{action}` · **Authorization:** `[Authorize]` (`:13`)
-
-| Action | HTTP | Line | Anti-Forgery | Parameters | Target Field |
-|---|---|---|---|---|---|
-| `Index` | `GET` | `:50` | — | — | Current `ApplicationUser` |
-| `ChangeLanguage` | `POST` | `:60-61` | ❌ Missing | `string PreferredLanguage` | `PreferredLanguage` |
-| `ChangeCurrency` | `POST` | `:83-84` | ❌ Missing | `string Currency` | `Currency` |
-| `ChangePayment` | `POST` | `:105-106` | ❌ Missing | `string PaymentMethod` | `PaymentMehtod` |
-| `ChangePreferredCarriers` | `POST` | `:127-128` | ❌ Missing | `string PreferredCarriers` | `PreferredCarriers` |
-| `UpdatePrimaryAddress` | `POST` | `:149-151` | ✅ Token | `string userId, string addressValue` | ⚠️ Accepts `userId` param |
-| `UpdateSecondaryAddress` | `POST` | `:171-173` | ✅ Token | `string userId, string addressValue` | ⚠️ Accepts `userId` param |
-| `SetPrimaryAddress` | `POST` | `:193-195` | ✅ Token | `string userId` | ⚠️ Accepts `userId` param |
-| `DeleteSecondaryAddress` | `POST` | `:215-217` | ✅ Token | `string userId` | ⚠️ Accepts `userId` param |
-| `Shipping` | `GET` | `:237` | — | — | `Shipping.cshtml` |
-| `Notifications` | `GET` | `:245` | — | — | `Notifications.cshtml` |
-| `Privacy` | `GET` | `:253` | — | — | `Privacy.cshtml` |
+- **Database Tables:** Reads/updates `AspNetUsers` (`PreferredLanguage`, `Currency`, `PaymentMehtod`, `PreferredCarriers`, `StreetAddress`, `StreetAddress2`, `SelectedAddress`) and writes `AdminActivities`.
+- **Error Handling:** Missing authenticated user returns `Challenge()`; service validation failures surface via `TempData["Error"]`.
 
 ---
 
-## Security Analysis
+## Related Automated Tests
 
-| Control | Status | Details |
-|---|---|---|
-| Authentication | ✅ Enforced | `[Authorize]` on class (`:13`) |
-| Anti-Forgery Coverage | ⚠️ Partial | Missing `[ValidateAntiForgeryToken]` on **4 preference POSTs**: `ChangeLanguage` (`:60`), `ChangeCurrency` (`:83`), `ChangePayment` (`:105`), `ChangePreferredCarriers` (`:127`) |
-| **IDOR Risk (High)** | 🔴 Gap | `UpdatePrimaryAddress` (`:151`), `UpdateSecondaryAddress` (`:173`), `SetPrimaryAddress` (`:195`), and `DeleteSecondaryAddress` (`:217`) accept `string userId` directly from request parameters instead of ignoring caller input and forcing `_userManager.GetUserId(User)` |
-| Audit Misrouting | ⚠️ Finding | Customer setting changes log into `AdminActivity` instead of `SecurityActivity` |
-
----
-
-## Hidden Behaviors & Technical Notes
-
-1. **Entity Typo:** Payment preference updates `ApplicationUser.PaymentMehtod` (`ApplicationUser.cs:30`).
-
----
-
-## Change Log
-
-**Current functionality (verified):** Covered by `SettingServiceTests.cs` (`ChangeLanguageAsync`, `ChangeCurrencyAsync`).
+- `LushThreads.Tests/Services/SettingServiceTests.cs` — Verifies preference updates and dual-address swap/deletion logic.
+- `LushThreads.Tests/Integration/SecurityRegressionTests.cs` — Verifies anti-forgery and authenticated ownership enforcement.

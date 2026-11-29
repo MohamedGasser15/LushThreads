@@ -150,7 +150,7 @@
                     <div id="currentImageContainer" class="flex items-center">
                         @if (Model.Product?.imgUrl != null)
                         {
-                            <img id="productImage" src="@Model.Product.imgUrl" alt="Product image" class="h-12 w-12 md:h-16 md:w-16 object-cover rounded-md mr-3 md:mr-4">
+                            <img id="productImage" src="@Model.Product.imgUrl" alt="Product image" class="h-12 w-12 md:h-16 md:w-16 object-cover rounded-md mr-3 md:mr-4" onerror="this.onerror=null;this.src='/img/placeholder.svg';">
                         }
                         else
                         {
@@ -185,7 +185,7 @@
                         Brand <span class="text-red-500">*</span>
                     </label>
                     <div class="relative rounded-md md:rounded-lg border-2">
-                        <select asp-for="Product.brand_Id" asp-items="@Model.BrandList"
+                        <select asp-for="Product.brand_Id" asp-items="@(new SelectList(Model.BrandList, "Value", "Text"))"
                                 class="focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary block w-full pl-2 md:pl-3 pr-8 md:pr-10 py-1 md:py-2 text-sm border-gray-300 rounded-md transition duration-150 ease-in-out">
                             <option value="" disabled selected>-- Select Brand --</option>
                         </select>
@@ -197,7 +197,7 @@
                         Category <span class="text-red-500">*</span>
                     </label>
                     <div class="relative rounded-md md:rounded-lg border-2">
-                        <select asp-for="Product.Category_Id" asp-items="@Model.CategoryList"
+                        <select asp-for="Product.Category_Id" asp-items="@(new SelectList(Model.CategoryList, "Value", "Text"))"
                                 class="focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary block w-full pl-2 md:pl-3 pr-8 md:pr-10 py-1 md:py-2 text-sm border-gray-300 rounded-md transition duration-150 ease-in-out">
                             <option value="" disabled selected>-- Select Category --</option>
                         </select>
@@ -231,8 +231,8 @@
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.12/cropper.min.css" />
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.12/cropper.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.12/cropper.min.css" integrity="sha384-1arqhTHsGLPVJdhZo8SAycbI+y5k+G7khi5bTZ4BxHJIpCfvWoeSDgXEXXRxB/9G" crossorigin="anonymous" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.12/cropper.min.js" integrity="sha384-P65gU1u4/dZpqRQ0AVqW+DHPwXmNAR84Qk31dC95hjk0WatF1GsVF1zRm/0uB+o0" crossorigin="anonymous"></script>
 
     <script>
         document.addEventListener('DOMContentLoaded', () => {

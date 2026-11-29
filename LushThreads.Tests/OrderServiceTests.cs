@@ -24,9 +24,16 @@ namespace LushThreads.Tests
 
         public OrderServiceTests()
         {
+            var txMock = new Mock<IAppTransactionManager>();
+            txMock.Setup(m => m.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+                .Returns<Func<CancellationToken, Task>, CancellationToken>((fn, ct) => fn(ct));
+
             _sut = new OrderService(
                 _orderRepoMock.Object,
                 _detailRepoMock.Object,
+                new Mock<IStockRepository>().Object,
+                new Mock<IStripePaymentGateway>().Object,
+                txMock.Object,
                 _activityMock.Object,
                 _emailMock.Object,
                 _templateMock.Object,
@@ -58,13 +65,16 @@ namespace LushThreads.Tests
             _orderRepoMock
                 .Setup(r => r.GetOrderDetailsWithProductAsync(10))
                 .ReturnsAsync(new List<OrderDetail>());
+            _orderRepoMock
+                .Setup(r => r.TryTransitionOrderStatusAsync(10, SD.StatusPending, SD.StatusApproved, SD.PaymentStatusApproved, It.IsAny<DateTime?>(), null, null, null, default))
+                .ReturnsAsync(true);
             _templateMock.Setup(t => t.GetOrderInProcessEmail(user, 10, It.IsAny<string>())).Returns("<html/>");
 
             await _sut.ApproveOrderAsync(10, "admin-1", "127.0.0.1");
 
             Assert.Equal(SD.StatusApproved, order.OrderStatus);
             Assert.Equal(SD.PaymentStatusApproved, order.PaymentStatus);
-            _orderRepoMock.Verify(r => r.UpdateAsync(order, default), Times.Once);
+            _orderRepoMock.Verify(r => r.TryTransitionOrderStatusAsync(10, SD.StatusPending, SD.StatusApproved, SD.PaymentStatusApproved, It.IsAny<DateTime?>(), null, null, null, default), Times.Once);
             _activityMock.Verify(a => a.LogActivityAsync("admin-1", "OrderApproval", It.IsAny<string>(), "127.0.0.1"), Times.Once);
         }
 
@@ -83,12 +93,15 @@ namespace LushThreads.Tests
             var user = new ApplicationUser { Id = "u-1", Email = "u@test.com", Name = "User" };
             var order = new OrderHeader { Id = 12, ApplicationUser = user, OrderStatus = SD.StatusShipped };
             _orderRepoMock.Setup(r => r.GetOrderWithUserAsync(12)).ReturnsAsync(order);
+            _orderRepoMock
+                .Setup(r => r.TryTransitionOrderStatusAsync(12, SD.StatusShipped, SD.StatusDelivered, null, null, null, null, null, default))
+                .ReturnsAsync(true);
             _templateMock.Setup(t => t.GetOrderDeliveredEmail(user, 12, It.IsAny<string>())).Returns("<html/>");
 
             await _sut.DeliverOrderAsync(12, "admin-1", "127.0.0.1");
 
             Assert.Equal(SD.StatusDelivered, order.OrderStatus);
-            _orderRepoMock.Verify(r => r.UpdateAsync(order, default), Times.Once);
+            _orderRepoMock.Verify(r => r.TryTransitionOrderStatusAsync(12, SD.StatusShipped, SD.StatusDelivered, null, null, null, null, null, default), Times.Once);
         }
     }
 }

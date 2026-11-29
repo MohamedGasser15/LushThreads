@@ -65,11 +65,15 @@
             </button>
         </form>
 
-        <p class="mt-4 text-center text-gray-600 text-sm">
+        <div class="mt-4 text-center text-gray-600 text-sm">
             Didn't receive a code?
-            <a href="@Url.Action("SendEmailVerificationCode", new { userId = Model.UserId })"
-               class="text-[#076b63] hover:text-[#054a43] hover:underline">Resend it</a>
-        </p>
+            <form method="post" asp-action="SendEmailVerificationCode" class="inline">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="text-[#076b63] hover:text-[#054a43] hover:underline bg-transparent border-0 p-0 cursor-pointer">
+                    Resend it
+                </button>
+            </form>
+        </div>
     </div>
 </div>
 

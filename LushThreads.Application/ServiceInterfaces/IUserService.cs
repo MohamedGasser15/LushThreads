@@ -1,4 +1,5 @@
-﻿using LushThreads.Domain.Entites;
+﻿using LushThreads.Application.ViewModels.Common;
+using LushThreads.Domain.Entites;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,8 +23,10 @@ namespace LushThreads.Application.ServiceInterfaces
         /// Retrieves a user by ID with role information for editing.
         /// </summary>
         /// <param name="userId">User ID.</param>
-        /// <returns>User object with RoleList and RoleId populated.</returns>
+        /// <returns>User object with RoleId populated.</returns>
         Task<ApplicationUser?> GetUserForEditAsync(string userId);
+
+        Task<IEnumerable<SelectOptionDto>> GetRoleOptionsAsync();
 
         /// <summary>
         /// Updates a user's details and role.

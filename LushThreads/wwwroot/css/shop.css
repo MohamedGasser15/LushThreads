@@ -1,0 +1,801 @@
+    .modal-header {
+        display: flex;
+        justify-content: space-between; /* This spreads items to edges */
+        align-items: center;
+    }
+
+    .modal-title {
+        margin-left: auto; /* Pushes title to right */
+        padding-right: 180px; /* Space between title and close button */
+        text-align: right; /* Aligns text to right within its container */
+    }
+
+    .confirm-button {
+        background-color: #088178;
+        border: 1px solid #088178;
+        color: white;
+    }
+
+    .quick-view-actions .confirm-button:hover {
+        background-color: #066156; /* Darker teal */
+        transform: scale(1.05); /* Slight scale-up effect */
+        transition: all 0.3s ease; /* Smooth transition */
+    }
+    /* Quick View Modal Styles */
+    .quick-view-modal {
+        background-color: white;
+        border-radius: 0.5rem;
+        width: 90%;
+        max-width: 700px; /* Increased from 600px to fit larger image */
+        padding: 1.5rem;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .quick-view-content {
+        display: flex;
+        gap: 1.5rem;
+    }
+
+    .quick-view-image {
+        flex: 1;
+    }
+
+
+        .quick-view-image img {
+            width: 100%;
+            max-width: 400px; /* Increase this value as desired */
+            height: auto;
+            border-radius: 0.5rem;
+        }
+
+    .quick-view-details {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .quick-view-rating {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+    }
+
+        .quick-view-rating i {
+            color: #f5c518; /* Gold color for stars */
+            font-size: 0.9rem;
+        }
+
+    .quick-view-price {
+        font-size: 1.25rem;
+        font-weight: 600;
+        color: #088178; /* Teal color for price */
+    }
+
+    .quick-view-description {
+        font-size: 0.9rem;
+        color: #666;
+        line-height: 1.5;
+    }
+
+    .quick-view-colors,
+    .quick-view-sizes {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .color-label,
+    .size-label {
+        font-weight: 500;
+        color: #333;
+        font-size: 0.95rem;
+    }
+
+    .color-options {
+        display: flex;
+        gap: 0.5rem;
+    }
+
+    .color-option {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        cursor: pointer;
+        border: 2px solid transparent;
+        transition: all 0.2s ease;
+    }
+
+        .color-option.selected {
+            border-color: #088178; /* Teal border for selected color */
+            box-shadow: 0 0 0 2px rgba(8, 129, 120, 0.2);
+        }
+
+    .size-options {
+        display: flex;
+        gap: 0.5rem;
+    }
+
+    .size-option {
+        border: 1px solid #cce7d0;
+        background-color: #e8f6ea;
+        color: #088178;
+        border-radius: 0.5rem;
+        padding: 0.5rem 1rem;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        text-align: center;
+        font-size: 0.9rem;
+    }
+
+        .size-option:hover {
+            background-color: #088178;
+            color: white;
+            border-color: #088178;
+        }
+
+        .size-option.selected {
+            background-color: #088178;
+            color: white;
+            border-color: #088178;
+        }
+
+    .quick-view-actions {
+        margin-top: 1rem;
+    }
+
+        .quick-view-actions .confirm-button {
+            width: 100%; /* Full-width button */
+            padding: 0.75rem;
+            font-size: 1rem;
+        }
+
+    #quickViewColorText {
+        font-size: 0.9rem;
+        color: #333; /* Darker color for readability */
+        line-height: 1.5;
+    }
+    /* Product Card Image Zoom Effect */
+    #product1 .pro {
+        position: relative;
+        overflow: hidden;
+    }
+
+    .product-brand,
+    .product-description {
+        transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
+
+        .product-brand:hover,
+        .product-description:hover {
+            color: #088178 !important;
+            transform: translateY(-1px);
+            cursor: pointer;
+            text-decoration: none;
+            text-underline-offset: 2px;
+        }
+
+    .icon-overlay {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px; /* Increased spacing for a cleaner look */
+        opacity: 0; /* Hidden by default */
+        transition: opacity 0.3s ease, transform 0.3s ease; /* Added transform for slide effect */
+        transform: translateX(20px); /* Start slightly off to the right */
+    }
+
+    .pro:hover .icon-overlay {
+        opacity: 1; /* Show icons on hover */
+        transform: translateX(0); /* Slide in from the right */
+    }
+
+    /* Style for the icons */
+    /* Style both a and button in icon-overlay */
+    .icon-overlay a,
+    .icon-overlay button {
+        width: 38px;
+        height: 38px;
+        background-color: #088178;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-size: 16px;
+        border: 2px solid rgba(255, 255, 255, 0.8);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+        transition: transform 0.2s ease, background-color 0.3s ease, box-shadow 0.3s ease;
+        position: relative;
+        cursor: pointer; /* Ensure button has pointer cursor */
+        padding: 0; /* Remove default button padding */
+        text-decoration: none; /* For a, no underline */
+        border: none; /* Remove default button border */
+    }
+
+        .icon-overlay a:hover,
+        .icon-overlay button:hover {
+            transform: scale(1.15);
+            background-color: #066156;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+        }
+
+        /* Tooltip styling */
+        .icon-overlay a::after,
+        .icon-overlay button::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            right: 50px;
+            top: 50%;
+            transform: translateY(-50%);
+            background-color: #333;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            white-space: nowrap;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.2s ease, visibility 0.2s ease;
+            z-index: 10;
+        }
+
+        .icon-overlay a:hover::after,
+        .icon-overlay button:hover::after {
+            opacity: 1;
+            visibility: visible;
+        }
+
+    /*Category Filter*/
+    .filter-container {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 2rem;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .filter-options {
+        display: flex;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .filter-btn {
+        padding: 0.5rem 1rem;
+        border: 1px solid #eeeeee;
+        border-radius: 0.25rem;
+        background-color: #eeeeee;
+        color: #454545;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        font-size: 0.95rem;
+        font-weight: 500;
+    }
+
+        .filter-btn:hover {
+            background-color: #fde1bd;
+            border-color: #fde1bd;
+            transform: translateY(-4px);
+            color: #088178;
+        }
+
+        .filter-btn.active {
+            background-color: #fde1bd;
+            border-color: #fde1bd;
+            color: #088178;
+            font-weight: 600;
+            transform: translateY(-2px);
+        }
+    /* Notification styles */
+    .notification-container {
+        position: fixed;
+        top: 1.5rem;
+        right: 1.5rem;
+        z-index: 1000;
+    }
+
+    .notification {
+        padding: 1rem 1.5rem;
+        color: white;
+        border-radius: 0.75rem;
+        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        display: flex;
+        align-items: center;
+        transform: translateX(150%);
+        transition: all 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+        margin-bottom: 1rem;
+        position: relative;
+        overflow: hidden;
+    }
+
+        .notification.success {
+            background-color: #088178;
+        }
+
+        .notification.error {
+            background-color: #ef4444;
+        }
+
+        .notification.show {
+            transform: translateX(0);
+        }
+
+        .notification.hide {
+            transform: translateX(150%);
+            opacity: 0;
+        }
+
+    .notification-icon {
+        margin-right: 0.75rem;
+        font-size: 1.25rem;
+    }
+
+    .notification-close {
+        margin-left: 1rem;
+        cursor: pointer;
+        opacity: 0.7;
+        transition: opacity 0.2s;
+    }
+
+        .notification-close:hover {
+            opacity: 1;
+        }
+
+    .notification-progress {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        height: 4px;
+        width: 100%;
+        background: rgba(255, 255, 255, 0.3);
+    }
+
+    .notification-progress-bar {
+        height: 100%;
+        width: 100%;
+        background: white;
+        animation: progress 3s linear forwards;
+        transform-origin: left;
+    }
+
+    @keyframes progress {
+        0% {
+            transform: scaleX(0);
+        }
+
+        100% {
+            transform: scaleX(1);
+        }
+    }
+
+    /* Bounce animation for cart button */
+    @keyframes bounce {
+        0%, 20%, 50%, 80%, 100% {
+            transform: translateY(0);
+        }
+
+        40% {
+            transform: translateY(-10px);
+        }
+
+        60% {
+            transform: translateY(-5px);
+        }
+    }
+
+    .bounce-effect {
+        animation: bounce 1s;
+    }
+
+    /* Size selection modal styles */
+    .modal-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background-color: rgba(0, 0, 0, 0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1000;
+        opacity: 0;
+        visibility: hidden;
+        transition: all 0.3s ease;
+    }
+
+        .modal-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+    .size-modal {
+        background-color: white;
+        border-radius: 0.5rem;
+        width: 90%;
+        max-width: 400px;
+        padding: 1.5rem;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    }
+
+    .modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1rem;
+    }
+
+    .modal-title {
+        font-size: 1.25rem;
+        font-weight: 600;
+        color: #333;
+    }
+
+    .close-modal {
+        background: none;
+        border: none;
+        font-size: 1.5rem;
+        cursor: pointer;
+        color: #666;
+    }
+
+    .size-options {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.75rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .size-option {
+        border: 1px solid #cce7d0;
+        background-color: #e8f6ea;
+        color: #088178;
+        border-radius: 0.5rem;
+        padding: 0.5rem 1rem;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        text-align: center;
+    }
+
+        .size-option:hover {
+            background-color: #088178;
+            color: white;
+            border-color: #088178;
+        }
+
+        .size-option.active {
+            background-color: #088178;
+            color: white;
+            border-color: #088178;
+        }
+
+        .size-option.disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            text-decoration: line-through;
+            position: relative;
+        }
+
+            .size-option.disabled::after {
+                content: "�";
+                position: absolute;
+                top: -5px;
+                right: -5px;
+                background: #ef4444;
+                color: white;
+                border-radius: 50%;
+                width: 18px;
+                height: 18px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 12px;
+            }
+
+    .modal-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.75rem;
+    }
+
+    .modal-button {
+        padding: 0.5rem 1rem;
+        border-radius: 0.25rem;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+
+    .cancel-button {
+        background-color: #f5f5f5;
+        border: 1px solid #ddd;
+        color: #333;
+    }
+
+    .confirm-button {
+        background-color: #088178;
+        border: 1px solid #088178;
+        color: white;
+    }
+
+        .confirm-button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+    /* Existing product styles */
+    .pro:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 8px 12px rgba(0, 0, 0, 0.15);
+    }
+
+    .pro-cart-button {
+        width: 40px;
+        height: 40px;
+        line-height: 40px;
+        border-radius: 50px;
+        background-color: #e8f6ea;
+        font-weight: 500;
+        color: #088178;
+        border: 1px solid #cce7d0;
+        position: absolute;
+        bottom: 20px;
+        right: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        text-decoration: none;
+        transition: all 0.3s ease;
+    }
+
+        .pro-cart-button:hover {
+            background-color: #cce7d0;
+            color: #066156;
+            transform: scale(1.05);
+        }
+
+    /* Pagination styles */
+    #pagination {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        margin: 30px 0;
+        flex-wrap: wrap;
+    }
+
+        #pagination a {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 40px;
+            height: 40px;
+            padding: 0 12px;
+            border-radius: 8px;
+            text-decoration: none;
+            color: #088178;
+            font-weight: 500;
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            background-color: rgba(232, 246, 234, 0.3);
+            border: 1px solid rgba(8, 129, 120, 0.1);
+        }
+
+            #pagination a:hover:not(.active):not(.disabled) {
+                background-color: rgba(232, 246, 234, 0.7);
+                transform: translateY(-2px);
+                box-shadow: 0 2px 8px rgba(8, 129, 120, 0.15);
+            }
+
+            #pagination a.active {
+                background-color: #088178;
+                color: white;
+                font-weight: 600;
+                box-shadow: 0 4px 12px rgba(8, 129, 120, 0.25);
+                border: none;
+            }
+
+            #pagination a.disabled {
+                color: #c1c1c1;
+                background-color: #f9f9f9;
+                cursor: not-allowed;
+                border-color: #eee;
+            }
+
+        #pagination i {
+            font-size: 1rem;
+            transition: transform 0.3s ease;
+        }
+
+        #pagination a:hover:not(.disabled) i {
+            transform: scale(1.2);
+        }
+
+    /* Loading spinner - Enhanced */
+    .loading-spinner {
+        display: none;
+        text-align: center;
+        padding: 30px 0;
+        margin: 20px 0;
+    }
+
+        .loading-spinner.active {
+            display: block;
+        }
+
+    .spinner {
+        position: relative;
+        width: 40px;
+        height: 40px;
+        margin: 0 auto;
+    }
+
+        .spinner:before,
+        .spinner:after {
+            content: "";
+            position: absolute;
+            border-radius: 50%;
+        }
+
+        .spinner:before {
+            width: 100%;
+            height: 100%;
+            border: 4px solid rgba(232, 246, 234, 0.8);
+        }
+
+        .spinner:after {
+            width: 100%;
+            height: 100%;
+            border: 4px solid transparent;
+            border-top-color: #088178;
+            border-bottom-color: #088178;
+            animation: spin 1s linear infinite;
+        }
+
+    @keyframes spin {
+        0% {
+            transform: rotate(0deg);
+        }
+
+        100% {
+            transform: rotate(360deg);
+        }
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 768px) {
+        #pagination {
+            gap: 6px;
+        }
+
+            #pagination a {
+                min-width: 36px;
+                height: 36px;
+                padding: 0 8px;
+                font-size: 0.9rem;
+            }
+
+        .spinner {
+            width: 32px;
+            height: 32px;
+        }
+    }
+    /* Quantity Selector Styles */
+    .quantity-selector {
+        display: flex;
+        align-items: center;
+        margin: 1.5rem 0;
+        justify-content: center;
+    }
+
+    .quantity-label {
+        margin-right: 1rem;
+        font-weight: 500;
+        color: #333;
+        font-size: 0.95rem;
+    }
+
+    .quantity-controls {
+        display: flex;
+        align-items: center;
+        border: 1px solid #cce7d0;
+        border-radius: 0.5rem;
+        overflow: hidden;
+        background-color: #f8f9fa;
+    }
+
+    .quantity-btn {
+        width: 2.5rem;
+        height: 2.5rem;
+        background-color: #e8f6ea;
+        border: none;
+        font-size: 1.2rem;
+        color: #088178;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.2s ease;
+        padding: 0;
+    }
+
+        .quantity-btn:hover {
+            background-color: #cce7d0;
+        }
+
+    .quantity-input {
+        width: 3.5rem; /* Increased width */
+        height: 2.5rem;
+        text-align: center;
+        border: none;
+        border-left: 1px solid #cce7d0;
+        border-right: 1px solid #cce7d0;
+        font-size: 1rem;
+        font-weight: 500;
+        padding: 0 0.5rem; /* Added padding */
+        -moz-appearance: textfield; /* Hide arrows in Firefox */
+        background-color: white;
+    }
+
+        /* Hide number input arrows in Chrome/Safari */
+        .quantity-input::-webkit-outer-spin-button,
+        .quantity-input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        .quantity-input:focus {
+            outline: none;
+            box-shadow: 0 0 0 2px rgba(8, 129, 120, 0.2);
+        }
+
+    /* Modal layout adjustments */
+    .size-modal {
+        padding: 1.5rem 2rem; /* More horizontal padding */
+    }
+
+    .modal-actions {
+        margin-top: 1rem;
+    }
+
+    /* Stock info styles */
+    .stock-info {
+        font-size: 0.85rem;
+        color: #666;
+        margin-top: 0.5rem;
+        text-align: center;
+    }
+
+    /* Size with quantity styles */
+    .size-with-quantity {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    /* Banner styles */
+    .banner-slide {
+        background-size: cover;
+        background-position: center;
+        opacity: 0;
+        z-index: 0;
+        transition: opacity 1s ease-in-out;
+    }
+
+        .banner-slide:first-child {
+            opacity: 1;
+            z-index: 1;
+        }
+
+    @media (max-width: 768px) {
+        #page-header {
+            height: 30vh;
+        }
+    }

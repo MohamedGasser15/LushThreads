@@ -9,7 +9,7 @@ namespace LushThreads.Application.ViewModels.OrderAnalytics
     public class DayOfWeekSales
     {
         public DayOfWeek DayOfWeek { get; set; }
-        public double Revenue { get; set; }
+        public decimal Revenue { get; set; }
         public int OrderCount { get; set; }
     }
 }

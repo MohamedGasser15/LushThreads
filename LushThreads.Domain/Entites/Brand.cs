@@ -12,6 +12,6 @@ namespace LushThreads.Domain.Entites
         [Key]
         public int Brand_Id { get; set; }
         [Required]
-        public string Brand_Name { get; set; }
+        public string Brand_Name { get; set; } = string.Empty;
     }
 }

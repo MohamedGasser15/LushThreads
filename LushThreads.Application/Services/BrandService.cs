@@ -49,7 +49,7 @@ namespace LushThreads.Application.Services
         {
             _logger.LogDebug("Retrieving all brands from repository.");
             var brands = await _brandRepository.GetAllAsync();
-            _logger.LogDebug("Retrieved {Count} brands.", brands?.Count() ?? 0);
+            _logger.LogDebug("Retrieved {Count} brands.", brands.Count);
             return brands;
         }
 

@@ -1,6 +1,8 @@
+using LushThreads.Application.Helpers;
 using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
+using LushThreads.Domain.Enums;
 using LushThreads.Application.ViewModels.Products;
 using LushThreads.Application.ViewModels.Profile;
 using LushThreads.Application.Interfaces;
@@ -8,7 +10,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Logging;
-using Stripe;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,11 +29,15 @@ namespace LushThreads.Application.Services
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly IOrderRepository _orderHeaderRepository;
         private readonly IOrderDetailRepository _orderDetailRepository;
+        private readonly IStockRepository _stockRepository;
+        private readonly IStripePaymentGateway _stripePaymentGateway;
+        private readonly IAppTransactionManager _transactionManager;
         private readonly IUserDeviceRepository _userDeviceRepository;
         private readonly ISecurityActivityRepository _securityActivityRepository;
         private readonly IAdminActivityService _adminActivityService;
         private readonly IEmailSender _emailSender;
         private readonly IEmailTemplateService _emailTemplateService;
+        private readonly IOtpService _otpService;
         private readonly ILogger<ProfileService> _logger;
 
         #endregion
@@ -43,21 +48,29 @@ namespace LushThreads.Application.Services
             UserManager<ApplicationUser> userManager,
             IOrderRepository orderHeaderRepository,
             IOrderDetailRepository orderDetailRepository,
+            IStockRepository stockRepository,
+            IStripePaymentGateway stripePaymentGateway,
+            IAppTransactionManager transactionManager,
             IUserDeviceRepository userDeviceRepository,
             ISecurityActivityRepository securityActivityRepository,
             IAdminActivityService adminActivityService,
             IEmailSender emailSender,
             IEmailTemplateService emailTemplateService,
+            IOtpService otpService,
             ILogger<ProfileService> logger)
         {
             _userManager = userManager;
             _orderHeaderRepository = orderHeaderRepository;
             _orderDetailRepository = orderDetailRepository;
+            _stockRepository = stockRepository;
+            _stripePaymentGateway = stripePaymentGateway;
+            _transactionManager = transactionManager;
             _userDeviceRepository = userDeviceRepository;
             _securityActivityRepository = securityActivityRepository;
             _adminActivityService = adminActivityService;
             _emailSender = emailSender;
             _emailTemplateService = emailTemplateService;
+            _otpService = otpService;
             _logger = logger;
         }
 
@@ -66,7 +79,7 @@ namespace LushThreads.Application.Services
         #region Profile Management
 
         /// <inheritdoc />
-        public async Task<ProfileViewModel> GetProfileAsync(string userId)
+        public async Task<ProfileViewModel?> GetProfileAsync(string userId)
         {
             _logger.LogDebug("Retrieving profile for user {UserId}.", userId);
 
@@ -78,7 +91,7 @@ namespace LushThreads.Application.Services
             {
                 Id = user.Id,
                 Name = user.Name,
-                Email = user.Email,
+                Email = user.Email ?? string.Empty,
                 PhoneNumber = user.PhoneNumber,
                 Address = user.StreetAddress,
                 PostalCode = user.PostalCode,
@@ -113,11 +126,15 @@ namespace LushThreads.Application.Services
             if (user == null)
                 throw new InvalidOperationException("User not found.");
 
+            if (SD.IsDemoAdmin(user.Email))
+                throw new InvalidOperationException(SD.DemoAdminProtectedMessage);
+
             var existingUser = await _userManager.FindByEmailAsync(newEmail);
             if (existingUser != null && existingUser.Id != user.Id)
                 throw new InvalidOperationException("Email address already in use.");
 
             user.Email = newEmail;
+            user.UserName = newEmail;
             user.EmailConfirmed = false;
             var result = await _userManager.UpdateAsync(user);
             if (!result.Succeeded)
@@ -132,6 +149,9 @@ namespace LushThreads.Application.Services
             var user = await _userManager.FindByIdAsync(userId);
             if (user == null)
                 throw new InvalidOperationException("User not found.");
+
+            if (SD.IsDemoAdmin(user.Email))
+                throw new InvalidOperationException(SD.DemoAdminProtectedMessage);
 
             user.PhoneNumber = phoneNumber;
             var result = await _userManager.UpdateAsync(user);
@@ -189,7 +209,7 @@ namespace LushThreads.Application.Services
         #region Security & 2FA
 
         /// <inheritdoc />
-        public async Task<ProfileViewModel> GetSecurityViewModelAsync(string userId)
+        public async Task<ProfileViewModel?> GetSecurityViewModelAsync(string userId)
         {
             _logger.LogDebug("Retrieving security view model for user {UserId}.", userId);
 
@@ -211,7 +231,7 @@ namespace LushThreads.Application.Services
 
             return new ProfileViewModel
             {
-                Email = user.Email,
+                Email = user.Email ?? string.Empty,
                 IsEmailConfirmed = user.EmailConfirmed,
                 IsTwoFactorEnabled = await _userManager.GetTwoFactorEnabledAsync(user),
                 ConnectedDevices = devices.ToList(),
@@ -220,7 +240,7 @@ namespace LushThreads.Application.Services
         }
 
         /// <inheritdoc />
-        public async Task<string> GenerateEmailVerificationCodeAsync(string userId)
+        public async Task GenerateEmailVerificationCodeAsync(string userId)
         {
             _logger.LogInformation("Generating email verification code for user {UserId}.", userId);
 
@@ -228,20 +248,30 @@ namespace LushThreads.Application.Services
             if (user == null)
                 throw new InvalidOperationException("User not found.");
 
-            var code = GenerateSecureCode();
-            var emailBody = _emailTemplateService.GenerateEmailConfirmationEmail(user, code);
-            await _emailSender.SendEmailAsync(user.Email, "Confirm your email", emailBody);
+            var otpResult = await _otpService.GenerateOtpAsync(user.Id, OtpPurpose.EmailVerification, user.Email);
+            if (!otpResult.Success || string.IsNullOrEmpty(otpResult.Code))
+                throw new InvalidOperationException(otpResult.ErrorMessage ?? "Failed to generate verification code.");
 
-            return code;
+            var emailBody = _emailTemplateService.GenerateEmailConfirmationEmail(user, otpResult.Code);
+            await _emailSender.SendEmailAsync(user.Email!, "Confirm your email", emailBody);
         }
 
         /// <inheritdoc />
-        public Task<bool> VerifyEmailCodeAsync(string userId, string code, string storedCode)
+        public async Task<bool> VerifyEmailCodeAsync(string userId, string code)
         {
             _logger.LogInformation("Verifying email code for user {UserId}.", userId);
 
-            var isValid = !string.IsNullOrEmpty(storedCode) && storedCode == code;
-            return Task.FromResult(isValid);
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null)
+                return false;
+
+            var verifyResult = await _otpService.VerifyOtpAsync(user.Id, OtpPurpose.EmailVerification, code, user.Email);
+            if (!verifyResult.Success)
+                return false;
+
+            var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+            var confirmResult = await _userManager.ConfirmEmailAsync(user, token);
+            return confirmResult.Succeeded;
         }
 
         /// <inheritdoc />
@@ -253,28 +283,26 @@ namespace LushThreads.Application.Services
             if (user == null)
                 throw new InvalidOperationException("User not found.");
 
-            // Log security activity
-            var activity = new SecurityActivity
-            {
-                UserId = user.Id,
-                ActivityType = "PasswordChange",
-                Description = "Password changed",
-                IpAddress = ipAddress
-            };
-            await _securityActivityRepository.CreateAsync(activity);
+            if (SD.IsDemoAdmin(user.Email))
+                throw new InvalidOperationException(SD.DemoAdminProtectedMessage);
 
             var result = await _userManager.ChangePasswordAsync(user, currentPassword, newPassword);
             if (!result.Succeeded)
                 throw new InvalidOperationException(string.Join(", ", result.Errors.Select(e => e.Description)));
 
-            // Send confirmation email (optional, but kept from original)
-            var resetToken = await _userManager.GeneratePasswordResetTokenAsync(user);
-            var passwordResetLink = $"#"; // We'll need UrlHelper, but can't in service. Pass from controller.
-            // For now, we'll skip sending email here; it's better to handle in controller with IUrlHelper.
+            // Log security activity only after password change succeeds
+            var activity = new SecurityActivity
+            {
+                UserId = user.Id,
+                ActivityType = "PasswordChange",
+                Description = "Password changed",
+                IpAddress = ipAddress ?? "Unknown"
+            };
+            await _securityActivityRepository.CreateAsync(activity);
         }
 
         /// <inheritdoc />
-        public async Task<string> Initiate2FASetupAsync(string userId)
+        public async Task Initiate2FASetupAsync(string userId)
         {
             _logger.LogInformation("Initiating 2FA setup for user {UserId}.", userId);
 
@@ -282,26 +310,35 @@ namespace LushThreads.Application.Services
             if (user == null)
                 throw new InvalidOperationException("User not found.");
 
+            if (SD.IsDemoAdmin(user.Email))
+                throw new InvalidOperationException(SD.DemoAdminProtectedMessage);
+
             if (!user.EmailConfirmed)
                 throw new InvalidOperationException("Please confirm your email first.");
 
-            var code = GenerateSecureCode();
-            var emailBody = _emailTemplateService.Generate2FASetupEmail(user, code);
-            await _emailSender.SendEmailAsync(user.Email, "Enable 2FA - Verification Code", emailBody);
+            var otpResult = await _otpService.GenerateOtpAsync(user.Id, OtpPurpose.TwoFactorAuthentication, user.Email);
+            if (!otpResult.Success || string.IsNullOrEmpty(otpResult.Code))
+                throw new InvalidOperationException(otpResult.ErrorMessage ?? "Failed to generate 2FA code.");
 
-            return code;
+            var emailBody = _emailTemplateService.Generate2FASetupEmail(user, otpResult.Code);
+            await _emailSender.SendEmailAsync(user.Email!, "Enable 2FA - Verification Code", emailBody);
         }
 
         /// <inheritdoc />
-        public Task<bool> VerifyAndEnable2FAAsync(string userId, string code, string storedCode, DateTime expiry)
+        public async Task<bool> VerifyAndEnable2FAAsync(string userId, string code)
         {
             _logger.LogInformation("Verifying 2FA code for user {UserId}.", userId);
 
-            if (DateTime.Now > expiry)
-                return Task.FromResult(false);
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null || SD.IsDemoAdmin(user.Email))
+                return false;
 
-            var isValid = string.Equals(code?.Trim(), storedCode, StringComparison.OrdinalIgnoreCase);
-            return Task.FromResult(isValid);
+            var verifyResult = await _otpService.VerifyOtpAsync(user.Id, OtpPurpose.TwoFactorAuthentication, code, user.Email);
+            if (!verifyResult.Success)
+                return false;
+
+            var result = await _userManager.SetTwoFactorEnabledAsync(user, true);
+            return result.Succeeded;
         }
 
         /// <inheritdoc />
@@ -312,6 +349,9 @@ namespace LushThreads.Application.Services
             var user = await _userManager.FindByIdAsync(userId);
             if (user == null)
                 throw new InvalidOperationException("User not found.");
+
+            if (SD.IsDemoAdmin(user.Email))
+                throw new InvalidOperationException(SD.DemoAdminProtectedMessage);
 
             var result = await _userManager.SetTwoFactorEnabledAsync(user, false);
             if (!result.Succeeded)
@@ -345,7 +385,10 @@ namespace LushThreads.Application.Services
             // Invalidate security stamp if removing current device? In original, they call UpdateSecurityStampAsync when removing any device.
             // We'll do it for any removal.
             var user = await _userManager.FindByIdAsync(userId);
-            await _userManager.UpdateSecurityStampAsync(user);
+            if (user != null)
+            {
+                await _userManager.UpdateSecurityStampAsync(user);
+            }
 
             await _userDeviceRepository.DeleteAsync(device);
         }
@@ -365,7 +408,10 @@ namespace LushThreads.Application.Services
             if (inactiveDevices.Any())
             {
                 var user = await _userManager.FindByIdAsync(userId);
-                await _userManager.UpdateSecurityStampAsync(user);
+                if (user != null)
+                {
+                    await _userManager.UpdateSecurityStampAsync(user);
+                }
                 await _userDeviceRepository.DeleteRangeAsync(inactiveDevices);
             }
 
@@ -381,24 +427,26 @@ namespace LushThreads.Application.Services
         {
             _logger.LogDebug("Retrieving orders for user {UserId}, page {Page}.", userId, page);
 
-            var totalCount = await _orderHeaderRepository.GetAllAsync(
-                filter: oh => oh.ApplicationUserId == userId,
-                isTracking: false
-            );
+            var totalCount = await _orderHeaderRepository.CountAsync(oh => oh.ApplicationUserId == userId);
 
-            var orderHeaders = await _orderHeaderRepository.GetAllAsync(
-                filter: oh => oh.ApplicationUserId == userId,
-                orderBy: q => q.OrderByDescending(oh => oh.OrderDate),
-                skip: (page - 1) * pageSize,
-                take: pageSize,
-                isTracking: false
-            );
+            var orderHeaders = totalCount == 0
+                ? new List<OrderHeader>()
+                : await _orderHeaderRepository.GetAllAsync(
+                    filter: oh => oh.ApplicationUserId == userId,
+                    orderBy: q => q.OrderByDescending(oh => oh.OrderDate).ThenByDescending(oh => oh.Id),
+                    skip: (page - 1) * pageSize,
+                    take: pageSize,
+                    isTracking: false
+                );
 
             var orderIds = orderHeaders.Select(oh => oh.Id).ToList();
-            var orderDetails = await _orderDetailRepository.GetAllAsync(
-                filter: od => orderIds.Contains(od.OrderHeaderId),
-                includeProperties: "Product"
-            );
+            var orderDetails = orderIds.Count == 0
+                ? new List<OrderDetail>()
+                : await _orderDetailRepository.GetAllAsync(
+                    filter: od => orderIds.Contains(od.OrderHeaderId),
+                    includeProperties: "Product",
+                    isTracking: false
+                );
 
             var orderVMs = orderHeaders.Select(oh => new OrderVM
             {
@@ -406,7 +454,7 @@ namespace LushThreads.Application.Services
                 OrderDetails = orderDetails.Where(od => od.OrderHeaderId == oh.Id).ToList()
             }).ToList();
 
-            return (orderVMs, totalCount.Count);
+            return (orderVMs, totalCount);
         }
 
         /// <inheritdoc />
@@ -422,35 +470,13 @@ namespace LushThreads.Application.Services
             if (order == null)
                 throw new InvalidOperationException("Order not found or unauthorized.");
 
-            if (order.OrderStatus != SD.StatusPending && order.OrderStatus != SD.StatusApproved)
-                throw new InvalidOperationException($"Cannot cancel order with status: {order.OrderStatus}.");
+            await OrderLifecycleHelper.CancelOrderWithRefundAndStockAsync(
+                order,
+                _orderHeaderRepository,
+                _stockRepository,
+                _stripePaymentGateway,
+                _transactionManager);
 
-            // Process refund if payment was made
-            if (!string.IsNullOrEmpty(order.PaymentIntentId))
-            {
-                var refundService = new RefundService();
-                var refundOptions = new RefundCreateOptions
-                {
-                    PaymentIntent = order.PaymentIntentId,
-                    Reason = RefundReasons.RequestedByCustomer
-                };
-
-                try
-                {
-                    await refundService.CreateAsync(refundOptions);
-                    order.PaymentStatus = SD.StatusRefunded;
-                }
-                catch (StripeException ex)
-                {
-                    _logger.LogError(ex, "Refund failed for order {OrderId}.", orderId);
-                    throw new InvalidOperationException("Refund failed. Please check Stripe dashboard.");
-                }
-            }
-
-            order.OrderStatus = SD.StatusCancelled;
-            await _orderHeaderRepository.UpdateAsync(order);
-
-            // Log admin activity? This is user-initiated, maybe log as security activity.
             var activity = new SecurityActivity
             {
                 UserId = userId,

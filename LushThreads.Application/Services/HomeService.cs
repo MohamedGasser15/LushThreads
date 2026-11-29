@@ -103,7 +103,7 @@ namespace LushThreads.Application.Services
         {
             _logger.LogDebug("Getting home view model with category {CategoryId}.", categoryId);
 
-            List<int> subCategoryIds = null;
+            var subCategoryIds = new List<int>();
             if (categoryId.HasValue && categoryId > 0)
             {
                 subCategoryIds = await GetSubCategoryIdsAsync(categoryId.Value);
@@ -154,7 +154,7 @@ namespace LushThreads.Application.Services
         {
             _logger.LogDebug("Getting home products JSON for category {CategoryId}.", categoryId);
 
-            List<int> subCategoryIds = null;
+            var subCategoryIds = new List<int>();
             if (categoryId.HasValue && categoryId > 0)
             {
                 subCategoryIds = await GetSubCategoryIdsAsync(categoryId.Value);
@@ -197,13 +197,13 @@ namespace LushThreads.Application.Services
         {
             _logger.LogDebug("Getting shop products page {Page}, size {PageSize}, category {CategoryId}.", page, pageSize, categoryId);
 
-            List<int> subCategoryIds = null;
+            var subCategoryIds = new List<int>();
             if (categoryId.HasValue && categoryId > 0)
             {
                 subCategoryIds = await GetSubCategoryIdsAsync(categoryId.Value);
             }
 
-            Expression<Func<Product, bool>> filter = null;
+            Expression<Func<Product, bool>>? filter = null;
             if (categoryId.HasValue && categoryId > 0)
             {
                 if (subCategoryIds.Any())
@@ -322,7 +322,7 @@ namespace LushThreads.Application.Services
 
         #region Category & Brand Filtering
 
-        public async Task<(string CategoryName, List<Product> Products)> GetProductsByCategoryAsync(string categoryUrl)
+        public async Task<(string? CategoryName, List<Product>? Products)> GetProductsByCategoryAsync(string categoryUrl)
         {
             _logger.LogDebug("Getting products by category URL: {CategoryUrl}.", categoryUrl);
 
@@ -362,7 +362,7 @@ namespace LushThreads.Application.Services
             return (categoryName, products.ToList());
         }
 
-        public async Task<(string CategoryName, List<Product> Products)> GetProductsByChildCategoryAsync(string categoryUrl)
+        public async Task<(string? CategoryName, List<Product>? Products)> GetProductsByChildCategoryAsync(string categoryUrl)
         {
             _logger.LogDebug("Getting products by child category URL: {CategoryUrl}.", categoryUrl);
 
@@ -416,14 +416,14 @@ namespace LushThreads.Application.Services
             return (childCategory.Category_Name, productsForChild.ToList());
         }
 
-        public async Task<(string BrandName, List<Product> Products)> GetProductsByBrandAsync(string brandUrl)
+        public async Task<(string? BrandName, List<Product>? Products)> GetProductsByBrandAsync(string brandUrl)
         {
             _logger.LogDebug("Getting products by brand URL: {BrandUrl}.", brandUrl);
 
             var brandLower = brandUrl.ToLower();
             bool isLocalBrands = brandLower == "local";
 
-            string brandName = null;
+            string? brandName = null;
             if (!isLocalBrands)
             {
                 brandName = brandLower switch
@@ -456,7 +456,7 @@ namespace LushThreads.Application.Services
             else
             {
                 products = await _productRepository.GetAllAsync(
-                    filter: p => p.Brand.Brand_Name == brandName,
+                    filter: p => p.Brand != null && p.Brand.Brand_Name == brandName,
                     includeProperties: "Brand,Category,Stocks",
                     isTracking: false
                 );

@@ -31,8 +31,11 @@ namespace LushThreads.Infrastructure.Persistence.Repository
         #region Public Methods
 
         /// <inheritdoc />
-        public async Task<UserDevice?> GetByUserAndTokenAsync(string userId, string deviceToken)
+        public async Task<UserDevice?> GetByUserAndTokenAsync(string userId, string? deviceToken)
         {
+            if (string.IsNullOrWhiteSpace(deviceToken))
+                return null;
+
             return await _db.UserDevices
                 .FirstOrDefaultAsync(d => d.UserId == userId && d.DeviceToken == deviceToken);
         }

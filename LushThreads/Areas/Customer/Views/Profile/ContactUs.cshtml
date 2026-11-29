@@ -228,13 +228,20 @@
         fileList.innerHTML = '';
 
         if (this.files.length > 0) {
-            fileList.innerHTML = '<p class="font-medium">Selected files:</p><ul class="list-disc list-inside mt-1">';
+            const title = document.createElement('p');
+            title.className = 'font-medium';
+            title.textContent = 'Selected files:';
+            const list = document.createElement('ul');
+            list.className = 'list-disc list-inside mt-1';
 
             for (let i = 0; i < this.files.length; i++) {
-                fileList.innerHTML += `<li>${this.files[i].name} (${formatFileSize(this.files[i].size)})</li>`;
+                const li = document.createElement('li');
+                li.textContent = `${this.files[i].name} (${formatFileSize(this.files[i].size)})`;
+                list.appendChild(li);
             }
 
-            fileList.innerHTML += '</ul>';
+            fileList.appendChild(title);
+            fileList.appendChild(list);
         }
     });
 

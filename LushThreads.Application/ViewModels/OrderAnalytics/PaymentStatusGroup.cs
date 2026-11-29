@@ -8,7 +8,7 @@ namespace LushThreads.Application.ViewModels.OrderAnalytics
 {
     public class PaymentStatusGroup
     {
-        public string Status { get; set; }
+        public string Status { get; set; } = string.Empty;
         public int Count { get; set; }
     }
 }

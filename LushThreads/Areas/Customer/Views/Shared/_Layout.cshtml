@@ -21,47 +21,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>@ViewData["Title"] - LushThreads</title>
     <link rel="icon" type="image/png" href="~/img/favicon.png">
-    <!-- Tailwind CSS v3 with JIT -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            safelist: [
-                'text-[#088170]',
-                'hover:text-[#088170]',
-                'bg-[#088170]',
-                'border-[#088170]',
-                'focus:ring-[#088170]'
-            ],
-            theme: {
-                extend: {
-                    fontFamily: {
-                         sans: [
-                        'Inter',
-                        'system-ui',
-                        '-apple-system',
-                        'BlinkMacSystemFont',
-                        '"Segoe UI"',
-                        'Roboto',
-                        '"Helvetica Neue"',
-                        'Arial',
-                        '"Noto Sans"',
-                        'sans-serif',
-                        '"Apple Color Emoji"',
-                        '"Segoe UI Emoji"',
-                        '"Segoe UI Symbol"',
-                        '"Noto Color Emoji"'
-                    ],
-                    },
-                    colors: {
-                        primary: '#088170',
-                    }
-                }
-            }
-        }
-    </script>
+    <!-- Compiled Tailwind CSS v3 -->
+    <link rel="stylesheet" href="~/css/tailwind.output.css" asp-append-version="true" />
 
     <!-- Flowbite v3 -->
-    <link href="https://cdn.jsdelivr.net/npm/flowbite@3.3.0/dist/flowbite.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/flowbite@3.1.2/dist/flowbite.min.css" rel="stylesheet" integrity="sha384-10DoVN9MSqT44GmgiaFAkwxLVlZYPyf5Rm3ES/g+kaIo9cjawEBSMh/yo4L5UHsN" crossorigin="anonymous">
 
     <!-- Font Awesome -->
     <script src="https://kit.fontawesome.com/87ba71bd3b.js" crossorigin="anonymous"></script>
@@ -622,7 +586,7 @@
 
     <!-- Scripts -->
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/flowbite@3.3.0/dist/flowbite.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flowbite@3.1.2/dist/flowbite.min.js" integrity="sha384-sDs+8++trWbG/uXXC/F5Np3aMvmI/TYHN2wGN/xLWVsmhso7QSuJsa0Bym8izV32" crossorigin="anonymous"></script>
     <script src="~/js/script.js" asp-append-version="true"></script>
 
     <script>

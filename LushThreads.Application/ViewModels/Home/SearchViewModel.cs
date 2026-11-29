@@ -4,7 +4,7 @@ namespace LushThreads.Application.ViewModels.Home
 {
     public class SearchViewModel
     {
-        public string SearchTerm { get; set; }
-        public List<Product> Results { get; set; }
+        public string SearchTerm { get; set; } = string.Empty;
+        public List<Product> Results { get; set; } = new();
     }
 }

@@ -16,18 +16,18 @@ namespace LushThreads.Domain.Entites
 
         [Required(ErrorMessage = "Product name is required")]
         [StringLength(100, ErrorMessage = "Product name cannot exceed 100 characters")]
-        public string Product_Name { get; set; }
-        public string Product_Description { get; set; }
+        public string Product_Name { get; set; } = string.Empty;
+        public string Product_Description { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Price is required")]
         [Range(0.01, double.MaxValue, ErrorMessage = "Price must be greater than 0")]
         public decimal Product_Price { get; set; }
         [Required(ErrorMessage = "Product image is required")]
-        public string imgUrl { get; set; }
+        public string imgUrl { get; set; } = string.Empty;
         public int Product_Rating { get; set; }
 
         [Required(ErrorMessage = "Color is required")]
-        public string Product_Color { get; set; }
+        public string Product_Color { get; set; } = string.Empty;
 
         public bool IsFeatured { get; set; }
 
@@ -53,14 +53,14 @@ namespace LushThreads.Domain.Entites
         [ForeignKey("Category")]
         [Required(ErrorMessage = "Category is required")]
         public int Category_Id { get; set; }
-        public Category Category { get; set; }
+        public Category? Category { get; set; }
 
         [ForeignKey("Brand")]
         [Required(ErrorMessage = "Brand is required")]
         public int brand_Id { get; set; }
-        public Brand Brand { get; set; }
+        public Brand? Brand { get; set; }
 
-        public ICollection<Stock> Stocks { get; set; }
-        public ICollection<OrderDetail> OrderDetails { get; set; }
+        public ICollection<Stock> Stocks { get; set; } = new List<Stock>();
+        public ICollection<OrderDetail> OrderDetails { get; set; } = new List<OrderDetail>();
     }
 }

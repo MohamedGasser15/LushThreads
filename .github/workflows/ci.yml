@@ -1,0 +1,404 @@
+name: LushThreads CI/CD
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      confirm_migrations_applied:
+        description: 'Confirm latest EF Core migration is already applied to production'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  build-and-test:
+    name: Build, Security Scan & Test
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      latest_migration: ${{ steps.migration-check.outputs.latest_migration }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve latest EF Core migration in repository
+        id: migration-check
+        shell: pwsh
+        run: |
+          $latestMigration = Get-ChildItem -Path "LushThreads.Infrastructure/Migrations" -Filter "*.cs" |
+            Where-Object { ($_.Name -notlike "*ModelSnapshot.cs") -and ($_.Name -notlike "*.Designer.cs") } |
+            Sort-Object Name |
+            Select-Object -ExpandProperty BaseName -Last 1
+          if ([string]::IsNullOrWhiteSpace($latestMigration)) {
+            throw "Could not determine latest EF Core migration in LushThreads.Infrastructure/Migrations."
+          }
+          "latest_migration=$latestMigration" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Latest EF Core migration in repository: $latestMigration"
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: LushThreads/package-lock.json
+
+      - name: Install npm dependencies
+        working-directory: LushThreads
+        run: npm ci
+
+      - name: Compile Tailwind CSS
+        working-directory: LushThreads
+        shell: pwsh
+        run: |
+          npm run build:css
+          if ($LASTEXITCODE -ne 0) {
+            throw "Tailwind CSS build failed with exit code $LASTEXITCODE."
+          }
+          if ((-not (Test-Path "wwwroot/css/tailwind.output.css")) -or ((Get-Item "wwwroot/css/tailwind.output.css").Length -eq 0)) {
+            throw "Compiled Tailwind CSS output is missing or empty."
+          }
+
+      - name: Validate JavaScript syntax
+        working-directory: LushThreads
+        shell: pwsh
+        run: |
+          $jsFiles = Get-ChildItem -Path "wwwroot/js" -Filter "*.js" -Recurse
+          foreach ($file in $jsFiles) {
+            node --check $file.FullName
+            if ($LASTEXITCODE -ne 0) {
+              throw "JavaScript syntax check failed for $($file.FullName)"
+            }
+          }
+          Write-Host "Validated $($jsFiles.Count) JavaScript files."
+
+      - name: Audit npm dependencies (high/critical threshold)
+        working-directory: LushThreads
+        run: npm audit --audit-level=high
+
+      - name: Restore .NET dependencies
+        run: dotnet restore LushThreads.sln
+
+      - name: Scan NuGet packages for known vulnerabilities
+        shell: pwsh
+        run: |
+          $scanOutput = dotnet list LushThreads.sln package --vulnerable --include-transitive | Out-String
+          Write-Host $scanOutput
+          if ($LASTEXITCODE -ne 0) {
+            throw "NuGet vulnerability scan failed with exit code $LASTEXITCODE."
+          }
+          if ($scanOutput -match "has the following vulnerable packages") {
+            throw "Vulnerable NuGet packages detected. Review the scan output above."
+          }
+
+      - name: Build solution (Release, warnings as errors)
+        run: dotnet build LushThreads.sln --configuration Release --no-restore -p:TreatWarningsAsErrors=true
+
+      - name: Verify no pending EF Core model changes
+        shell: pwsh
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.*
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to install dotnet-ef."
+          }
+          dotnet ef migrations has-pending-model-changes --project LushThreads.Infrastructure --startup-project LushThreads --configuration Release --no-build
+          if ($LASTEXITCODE -ne 0) {
+            throw "EF Core pending model changes check failed."
+          }
+
+      - name: Start and verify SQL Server LocalDB
+        shell: pwsh
+        run: |
+          sqllocaldb start MSSQLLocalDB
+          if ($LASTEXITCODE -ne 0) { throw "Failed to start MSSQLLocalDB." }
+          sqllocaldb info MSSQLLocalDB
+          if ($LASTEXITCODE -ne 0) { throw "Failed to inspect MSSQLLocalDB." }
+
+      - name: Run automated test suite (Unit + SQL Server LocalDB Integration)
+        shell: pwsh
+        env:
+          ASPNETCORE_ENVIRONMENT: Testing
+        run: dotnet test LushThreads.sln --configuration Release --no-build --logger "trx;LogFileName=test-results.trx" --results-directory TestResults --verbosity normal
+
+      - name: Upload test results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-results
+          path: TestResults/**/*.trx
+          retention-days: 14
+
+  publish-artifact:
+    name: Package Release Artifact
+    needs: build-and-test
+    if: success()
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: LushThreads/package-lock.json
+
+      - name: Install npm dependencies and compile Tailwind CSS
+        working-directory: LushThreads
+        run: |
+          npm ci
+          npm run build:css
+
+      - name: Publish Release application
+        run: dotnet publish LushThreads/LushThreads.Web.csproj --configuration Release --output ./publish -p:TreatWarningsAsErrors=true
+
+      - name: Sanitize and verify release artifact
+        shell: pwsh
+        run: |
+          # Remove development-only config, publish profiles, and logs if present
+          Remove-Item -Path "./publish/appsettings.Development.json" -Force -ErrorAction SilentlyContinue
+          Remove-Item -Path "./publish/*.log" -Force -ErrorAction SilentlyContinue
+          Remove-Item -Path "./publish/*.pubxml*" -Recurse -Force -ErrorAction SilentlyContinue
+
+          # Ensure no node_modules or test databases exist in publish output
+          if ((Test-Path "./publish/wwwroot/node_modules") -or (Test-Path "./publish/node_modules")) {
+            throw "node_modules must not be included in publish output."
+          }
+          if ((Get-ChildItem -Path "./publish" -Filter "*.mdf" -Recurse).Count -gt 0) {
+            throw "Database files must not be included in publish output."
+          }
+
+          # Verify required runtime & static assets
+          $requiredPaths = @(
+            "./publish/LushThreads.Web.dll",
+            "./publish/wwwroot/css/tailwind.output.css",
+            "./publish/wwwroot/img/placeholder.svg",
+            "./publish/wwwroot/js/shared/storefront-modals.js"
+          )
+          foreach ($p in $requiredPaths) {
+            if (-not (Test-Path $p)) {
+              throw "Required publish artifact file missing: $p"
+            }
+          }
+
+          # Verify SkiaSharp native runtime assets are present
+          $skiaAssets = Get-ChildItem -Path "./publish" -Filter "*SkiaSharp*" -Recurse
+          if ($skiaAssets.Count -eq 0) {
+            throw "SkiaSharp runtime assets are missing from publish output."
+          }
+
+          # Verify no real secrets in published appsettings.json
+          $appSettings = Get-Content -Raw -Path "./publish/appsettings.json"
+          $secretPatterns = @('sk_live_', 'sk_test_[A-Za-z0-9]{20,}', 'whsec_[A-Za-z0-9]{20,}', 'GOCSPX-[A-Za-z0-9\-_]{15,}', 'AIza[0-9A-Za-z\-_]{20,}')
+          foreach ($pat in $secretPatterns) {
+            if ($appSettings -match $pat) {
+              throw "Potential real secret detected in published appsettings.json matching $pat"
+            }
+          }
+
+          Write-Host "Release publish artifact verified successfully."
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lushthreads-release
+          path: ./publish
+          retention-days: 14
+
+  deploy-production:
+    name: Deploy to MonsterASP (Production)
+    needs: [build-and-test, publish-artifact]
+    if: >-
+      success() &&
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: production-monsterasp-deploy
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://lushthreads.runasp.net/
+
+    steps:
+      - name: Enforce persistent fail-closed migration safety gate
+        shell: pwsh
+        run: |
+          $latestMigration = "${{ needs.build-and-test.outputs.latest_migration }}"
+          $appliedMigration = "${{ vars.PRODUCTION_APPLIED_MIGRATION }}"
+          $confirmed = "${{ inputs.confirm_migrations_applied }}"
+
+          if ([string]::IsNullOrWhiteSpace($latestMigration)) {
+            Write-Host "::error::Latest repository migration ID was not resolved. Blocking deployment (fail-closed)."
+            exit 1
+          }
+
+          if (($appliedMigration -ne $latestMigration) -and ($confirmed -ne "true")) {
+            Write-Host "::error::Production migration gate blocked deployment (fail-closed). Latest repo migration: '$latestMigration'. Recorded PRODUCTION_APPLIED_MIGRATION variable: '$appliedMigration'. Back up the MonsterASP database, apply any pending idempotent SQL migration script manually, and update GitHub Variable PRODUCTION_APPLIED_MIGRATION to '$latestMigration' (or re-run via workflow_dispatch with confirm_migrations_applied=true)."
+            exit 1
+          }
+
+          Write-Host "Migration safety gate passed (latest=$latestMigration, applied=$appliedMigration, confirmed=$confirmed)."
+
+      - name: Download validated release artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lushthreads-release
+          path: ./deploy-package
+
+      - name: Ensure MSDeploy (Web Deploy V3) is available
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "./deploy-package/LushThreads.Web.dll")) {
+            throw "Validated release artifact is missing LushThreads.Web.dll."
+          }
+
+          $msdeployCandidates = @(
+            "C:\Program Files\IIS\Microsoft Web Deploy V3\msdeploy.exe",
+            "C:\Program Files (x86)\IIS\Microsoft Web Deploy V3\msdeploy.exe"
+          )
+          $msdeployPath = $msdeployCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $msdeployPath) {
+            Write-Host "msdeploy.exe not pre-installed; installing webdeploy via Chocolatey..."
+            choco install webdeploy -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              throw "Chocolatey webdeploy installation failed with exit code $LASTEXITCODE."
+            }
+            $msdeployPath = $msdeployCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+
+          if (-not $msdeployPath) {
+            throw "msdeploy.exe (Microsoft Web Deploy V3) could not be located after installation."
+          }
+          "MSDEPLOY_PATH=$msdeployPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Located MSDeploy at: $msdeployPath"
+
+      - name: Deploy release artifact to MonsterASP via MSDeploy (WMSVC)
+        shell: pwsh
+        env:
+          MSDEPLOY_SERVICE_URL: ${{ secrets.MONSTERASP_WEBDEPLOY_SERVICE_URL }}
+          MSDEPLOY_SITE_PATH: ${{ secrets.MONSTERASP_WEBDEPLOY_SITE_PATH }}
+          MSDEPLOY_USERNAME: ${{ secrets.MONSTERASP_WEBDEPLOY_USERNAME }}
+          MSDEPLOY_PASSWORD: ${{ secrets.MONSTERASP_WEBDEPLOY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MSDEPLOY_SERVICE_URL) -or
+              [string]::IsNullOrWhiteSpace($env:MSDEPLOY_SITE_PATH) -or
+              [string]::IsNullOrWhiteSpace($env:MSDEPLOY_USERNAME) -or
+              [string]::IsNullOrWhiteSpace($env:MSDEPLOY_PASSWORD)) {
+            Write-Host "::error::One or more required MonsterASP Web Deploy secrets are missing (MONSTERASP_WEBDEPLOY_SERVICE_URL, MONSTERASP_WEBDEPLOY_SITE_PATH, MONSTERASP_WEBDEPLOY_USERNAME, MONSTERASP_WEBDEPLOY_PASSWORD)."
+            exit 1
+          }
+
+          $serviceHost = $env:MSDEPLOY_SERVICE_URL.Trim()
+          if ($serviceHost -match '^https?://') {
+            $computerName = $serviceHost
+          } else {
+            $computerName = "https://$($serviceHost):8172/msdeploy.axd?site=$($env:MSDEPLOY_SITE_PATH.Trim())"
+          }
+
+          $sourcePath = (Resolve-Path "./deploy-package").Path
+          $sitePath = $env:MSDEPLOY_SITE_PATH.Trim()
+
+          # -allowUntrusted is intentionally omitted to enforce strict TLS certificate validation.
+          # -enableRule:DoNotDeleteRule preserves uploaded product images and server-side configuration.
+          # -enableRule:AppOffline safely stops and restarts the IIS app pool during file sync.
+          $msdeployArgs = @(
+            "-verb:sync",
+            "-source:contentPath=`"$sourcePath`"",
+            "-dest:contentPath=`"$sitePath`",computerName=`"$computerName`",userName=`"$($env:MSDEPLOY_USERNAME.Trim())`",password=`"$($env:MSDEPLOY_PASSWORD)`",authType=`"Basic`"",
+            "-enableRule:DoNotDeleteRule",
+            "-enableRule:AppOffline",
+            "-skip:objectName=filePath,absolutePath=`".*appsettings(\.Production)?\.json`"",
+            "-skip:objectName=dirPath,absolutePath=`".*wwwroot\\img\\products`"",
+            "-retryAttempts:2"
+          )
+
+          & $env:MSDEPLOY_PATH @msdeployArgs
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::MSDeploy failed with exit code $LASTEXITCODE. Check TLS trust, WMSVC reachability, and Web Deploy credentials without disabling certificate validation."
+            exit $LASTEXITCODE
+          }
+          Write-Host "MSDeploy sync completed successfully."
+
+      - name: Verify post-deployment HTTP health
+        shell: pwsh
+        run: |
+          $targetUrl = "https://lushthreads.runasp.net/"
+          $maxAttempts = 5
+          $healthy = $false
+
+          for ($i = 1; $i -le $maxAttempts; $i++) {
+            try {
+              $response = Invoke-WebRequest -Uri $targetUrl -Method Get -TimeoutSec 20 -UseBasicParsing
+              if ($response.StatusCode -eq 200) {
+                Write-Host "Health check attempt $i succeeded with HTTP 200."
+                $healthy = $true
+                break
+              }
+              Write-Host "Health check attempt $i returned HTTP $($response.StatusCode)."
+            } catch {
+              Write-Host "Health check attempt $i failed: $($_.Exception.Message)"
+            }
+            if ($i -lt $maxAttempts) {
+              Start-Sleep -Seconds 5
+            }
+          }
+
+          if (-not $healthy) {
+            Write-Host "::error::Post-deployment health check failed for $targetUrl after $maxAttempts attempts."
+            exit 1
+          }

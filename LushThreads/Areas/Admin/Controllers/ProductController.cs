@@ -78,14 +78,26 @@ namespace LushThreads.Web.Areas.Admin.Controllers
             if (user == null)
                 return NotFound();
 
-           
+            if (!ModelState.IsValid)
+            {
+                var freshViewModel = await _productService.GetProductViewModelForUpsertAsync(viewModel.Product?.Product_Id ?? 0);
+                viewModel.BrandList = freshViewModel?.BrandList ?? Enumerable.Empty<LushThreads.Application.ViewModels.Common.SelectOptionDto>();
+                viewModel.CategoryList = freshViewModel?.CategoryList ?? Enumerable.Empty<LushThreads.Application.ViewModels.Common.SelectOptionDto>();
+                return View(viewModel);
+            }
 
             try
             {
                 // Step 3: Perform upsert via service
-                int productId = await _productService.UpsertProductAsync(
+                int productId;
+                await using var fileStream = file?.OpenReadStream();
+                var imageInput = file != null && fileStream != null
+                    ? new ImageUploadInput(fileStream, file.FileName, file.Length)
+                    : null;
+
+                productId = await _productService.UpsertProductAsync(
                     viewModel,
-                    file,
+                    imageInput,
                     croppedImageData,
                     user.Id,
                     HttpContext.Connection.RemoteIpAddress?.ToString()
@@ -106,7 +118,7 @@ namespace LushThreads.Web.Areas.Admin.Controllers
                 viewModel.CategoryList = freshViewModel.CategoryList;
                 return View(viewModel);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 // Log exception (service already logs)
                 TempData["Error"] = "An error occurred while saving the product.";
@@ -117,6 +129,8 @@ namespace LushThreads.Web.Areas.Admin.Controllers
         /// <summary>
         /// Deletes a product and its associated stocks and image.
         /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Delete(int id)
         {
             var user = await _userManager.GetUserAsync(User);
@@ -125,10 +139,10 @@ namespace LushThreads.Web.Areas.Admin.Controllers
 
             try
             {
-                await _productService.DeleteProductAsync(id, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString());
+                await _productService.DeleteProductAsync(id, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown");
                 TempData["Success"] = "Product deleted successfully!";
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 TempData["Error"] = "Oops! Something went wrong. Please try again.";
             }
@@ -149,12 +163,12 @@ namespace LushThreads.Web.Areas.Admin.Controllers
 
             try
             {
-                bool isFeatured = await _productService.ToggleFeaturedAsync(id, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString());
+                bool isFeatured = await _productService.ToggleFeaturedAsync(id, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown");
                 TempData["Success"] = isFeatured
                     ? "Product has been added to featured items!"
                     : "Product has been removed from featured items!";
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 TempData["Error"] = "Oops! Something went wrong. Please try again.";
             }

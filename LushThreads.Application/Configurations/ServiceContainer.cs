@@ -30,6 +30,7 @@ namespace LushThreads.Application.Configurations
             services.AddScoped<IHomeService, HomeService>();
             services.AddScoped<IIpLocationService, IpLocationService>();
             services.AddScoped<IDeviceTrackingService, DeviceTrackingService>();
+            services.AddScoped<IOtpService, OtpService>();
             return services;
         }
     }

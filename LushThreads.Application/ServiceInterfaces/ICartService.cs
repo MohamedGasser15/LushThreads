@@ -1,6 +1,5 @@
 using LushThreads.Domain.Entites;
 using LushThreads.Application.ViewModels.Cart;
-using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,6 +8,19 @@ using System.Threading.Tasks;
 
 namespace LushThreads.Application.ServiceInterfaces
 {
+    public enum WebhookConfirmationOutcome
+    {
+        Handled = 0,
+        Ignored = 1,
+        ValidationRejected = 2,
+        TransientFailure = 3
+    }
+
+    public sealed record WebhookConfirmationResult(
+        WebhookConfirmationOutcome Outcome,
+        string Message,
+        int? OrderId = null);
+
     /// <summary>
     /// Service interface for shopping cart operations.
     /// </summary>
@@ -72,7 +84,7 @@ namespace LushThreads.Application.ServiceInterfaces
             string userId,
             CartViewModel viewModel,
             string selectedPaymentMethod,
-            HttpRequest request);
+            string baseUrl);
 
         /// <summary>
         /// Confirms an order after payment (updates stock, payment status, clears cart).
@@ -81,6 +93,13 @@ namespace LushThreads.Application.ServiceInterfaces
             int orderId,
             string sessionId,
             string userId);
+
+        /// <summary>
+        /// Confirms an order from a verified Stripe webhook event using the shared confirmation pipeline.
+        /// </summary>
+        Task<WebhookConfirmationResult> ConfirmOrderFromWebhookAsync(
+            StripeWebhookEventResult webhookEvent,
+            CancellationToken cancellationToken = default);
 
         #endregion
     }

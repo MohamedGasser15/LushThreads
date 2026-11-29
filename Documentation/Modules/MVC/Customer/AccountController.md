@@ -4,229 +4,114 @@
 
 ## Overview
 
-### Purpose
-Handles the full customer authentication and account recovery lifecycle: email/password sign-in (with Role-aware Admin redirect), Two-Factor Authentication (2FA) via email code, registration with email OTP confirmation, forgot/reset password codes, and popup-based External OAuth (Google & Facebook) with automatic account creation/linking.
+### Module Responsibility
+`AccountController` (`LushThreads/Areas/Customer/Controllers/AccountController.cs`) orchestrates the customer authentication, registration, password recovery, Two-Factor Authentication (2FA), and External OAuth (Google & Facebook) flows. It acts as a thin MVC orchestration layer over `IAccountService`, ASP.NET Core Identity's `SignInManager<ApplicationUser>`, `IEmailTemplateService`, `IEmailSender`, `IPublicBaseUrlResolver`, and `BaseController` device tracking.
 
 ### Business Objective
-Provide a low-friction storefront onboarding experience (single-click popup OAuth, automated email OTP verification) while protecting auth endpoints from brute-force attacks (`"auth"` fixed-window rate limiter) and routing Administrators directly to `/Admin/Analytics`.
-
-### Main Functionality
-- Sign In + role-aware post-login routing (`GetPostLoginRedirectUrlAsync`)
-- Email-based 2FA OTP challenge & verification
-- Customer registration + 6-digit email confirmation & resend cooldown
-- 3-stage Forgot Password (`ForgotPassword` → `VerifyResetCode` → `ResetPassword`)
-- Popup Google & Facebook OAuth (`ExternalLogin` + `ExternalLoginCallback` + `PopupCallbackResult`)
-- Session Logout
-
-### Primary User Roles
-
-| Role | Access | Post-Login Destination |
-|---|---|---|
-| Anonymous | All actions (`[AllowAnonymous]` at class level `:18`) | — |
-| Customer (`SD.User`) | Redirected via `returnUrl` or `/` | `/Customer/Home/Home` |
-| Admin (`SD.Admin`) | Automatic detection via `UserManager.IsInRoleAsync` | `/Admin/Analytics/Index` |
+Provide a low-friction storefront onboarding experience (popup-based Google/Facebook OAuth, email OTP verification) while enforcing brute-force protection (`"auth"` rate-limiting policy), cryptographic OTP validation (`OtpService`), role-aware post-login routing, and persistent authentication cookies only when the user opts into **Remember Me**.
 
 ---
 
-## Module Architecture
+## Dependencies & Responsibilities
 
-```
-Presentation           Areas/Customer/Views/Account/*.cshtml (9 Razor views)
-                       wwwroot/js/external-login-popup.js, login.js, register.js, ResendCode.js
-Controllers            AccountController : BaseController (469 lines, 17 public actions)
-Application            IAccountService -> AccountService (512 lines)
-                       IEmailTemplateService -> EmailTemplateService (598 lines)
-                       IDeviceTrackingService -> DeviceTrackingService (186 lines)
-Infrastructure         IEmailSender -> EmailSender (MailKit SMTP)
-                       UserManager<ApplicationUser>, SignInManager<ApplicationUser>
-Rate Limiting          [EnableRateLimiting("auth")] — 10 req/min/IP -> 429 TooManyRequests
-```
-
-### Dependencies on Other Modules
-- **`BaseController`:** Inherits `IsValidEmail`, `TrackUserDevice`, `GetClientIpAddress`.
-- **`AnalyticsController` (Admin):** Destination for logged-in Admins via `GetPostLoginRedirectUrlAsync` (`:411`).
-- **`HomeController` (Customer):** Fallback destination for customers and logout target.
-- **`DeviceTrackingService`:** Logs every successful login/2FA/OAuth device and IP into `UserDevices` and `SecurityActivities`.
+| Dependency | Responsibility |
+|---|---|
+| `BaseController` (`_userManager`, `_deviceTrackingService`) | Inherits `IsValidEmail`, `TrackUserDevice`, `GetClientRequestInfo`, and `PersistDeviceTokenCookie` |
+| `IAccountService` | Validates credentials, manages registration, generates/verifies HMAC-SHA256 OTPs via `IOtpService`, handles 2FA and password resets, and manages external login provisioning/linking |
+| `SignInManager<ApplicationUser>` | Issues authentication cookies (`SignInAsync`, `ExternalLoginSignInAsync`, `ConfigureExternalAuthenticationProperties`, `GetExternalLoginInfoAsync`, `SignOutAsync`) |
+| `IEmailTemplateService` | Builds HTML email bodies for email confirmation, 2FA OTP, and password reset codes |
+| `IEmailSender` | Dispatches emails via MailKit SMTP (or configured sender) |
+| `IPublicBaseUrlResolver` | Resolves trusted public base URLs for callback links without trusting spoofed `Host` headers |
+| `ILogger<AccountController>` | Logs authentication failures, OAuth callback anomalies, and exceptions |
 
 ---
 
-## Folder Structure
+## Endpoints & Route Surface
 
-```
-Areas/Customer/Controllers/
-└── AccountController.cs                    # 469 lines — 17 actions + 2 private helpers
+**Area:** `[Area("Customer")]` · **Class Authorization:** `[AllowAnonymous]` · **CSRF Protection:** Global `AutoValidateAntiforgeryTokenAttribute` validates all `POST` actions.
 
-Areas/Customer/Views/Account/               # 9 Razor views
-├── Login.cshtml                            # 121 lines — Form + Google/FB popup triggers
-├── Register.cshtml                         # 134 lines — Registration form + popup triggers
-├── Enter2FACode.cshtml                     #  76 lines — 6-digit 2FA prompt
-├── VerifyEmailCode.cshtml                  #  89 lines — Email verification OTP + ResendCode.js
-├── EmailConfirmationSuccess.cshtml         #  32 lines — Success banner + login CTA
-├── ForgotPassword.cshtml                   #  78 lines — Email lookup form
-├── VerifyResetCode.cshtml                  #  83 lines — Reset OTP verification
-├── ResetPassword.cshtml                    # 101 lines — New password submission
-└── ResetPasswordConfirmation.cshtml        #  32 lines — Password updated confirmation
-
-wwwroot/js/
-├── external-login-popup.js                 #  50 lines — 500x640 popup & postMessage bridge
-├── login.js                                #  31 lines — Input check + 2s spinner submit
-├── register.js                             #  50 lines — Confirm password check + 2s spinner submit
-└── ResendCode.js                           #  15 lines — 60s countdown on #resendButton
-```
+| Action | HTTP | Rate Limit | Key Parameters | Behavior |
+|---|---|---|---|---|
+| `Login` | `GET` / `POST` | `[EnableRateLimiting("auth")]` on POST | `LoginViewModel`, `returnUrl?` | Validates credentials; redirects to `Enter2FACode` if 2FA enabled, else signs in with `model.RememberMe` and routes via `GetPostLoginRedirectUrlAsync` |
+| `Enter2FACode` | `GET` | — | — | Renders 6-digit 2FA OTP prompt using `TempData["2FAUserId"]` |
+| `Verify2FA` | `POST` | `[EnableRateLimiting("auth")]` | `string code` | Verifies 2FA OTP, calls `SignInManager.SignInAsync(user, isPersistent: rememberMe)`, tracks device, and redirects |
+| `Register` | `GET` / `POST` | `[EnableRateLimiting("auth")]` on POST | `RegisterViewModel` | Creates unconfirmed user, sends email OTP, and redirects to `VerifyEmailCode` |
+| `VerifyEmailCode` | `GET` / `POST` | `[EnableRateLimiting("auth")]` on POST | `string code` (POST) | Verifies registration OTP via `OtpPurpose.EmailConfirmation`, confirms email, and redirects to `EmailConfirmationSuccess` |
+| `ResendEmailCode` | `POST` | `[EnableRateLimiting("auth")]` | — | Re-issues email confirmation OTP (enforces cooldown in `OtpService`) |
+| `EmailConfirmationSuccess` | `GET` | — | — | Displays confirmation success view |
+| `ForgotPassword` | `GET` / `POST` | `[EnableRateLimiting("auth")]` on POST | `ForgotPasswordViewModel` | Generates password reset OTP without revealing account non-existence |
+| `VerifyResetCode` | `GET` / `POST` | `[EnableRateLimiting("auth")]` on POST | `string code` (POST) | Validates `OtpPurpose.PasswordReset` token and stores verified state in `TempData` |
+| `ResendResetCode` | `POST` | `[EnableRateLimiting("auth")]` | — | Re-issues password reset OTP |
+| `ResetPassword` | `GET` / `POST` | `[EnableRateLimiting("auth")]` on POST | `ResetPasswordViewModel` | Resets password via Identity token and redirects to `ResetPasswordConfirmation` |
+| `ResetPasswordConfirmation` | `GET` | — | — | Displays password reset confirmation view |
+| `ExternalLogin` | `POST` | — | `provider`, `returnUrl?`, `isPopup`, `rememberMe` | Issues OAuth `ChallengeResult` and encodes `isPopup` + `rememberMe` in `ExternalLoginCallback` query parameters |
+| `ExternalLoginCallback` | `GET` | — | `returnUrl?`, `remoteError?`, `isPopup`, `rememberMe` | Handles OAuth callback for existing or newly provisioned external users, preserves `rememberMe` across direct sign-in and 2FA, and returns popup `postMessage` or standard redirect |
+| `Logout` | `POST` | — | — | Calls `SignInManager.SignOutAsync()` and redirects to Home |
 
 ---
 
-## Database Design
+## Request & Execution Flows
 
-Touches `AspNetUsers`, `AspNetUserRoles`, `AspNetUserLogins`, `AspNetUserClaims` (OTP verification/2FA/reset codes and expiry timestamps), `UserDevices`, and `SecurityActivities`.
-
----
-
-## Internal Workflows & Runtime Behavior
-
-### Workflow 1: Standard Login & Admin Redirect
+### 1. Normal Email/Password Login & 2FA Flow
 
 ```mermaid
 flowchart TD
-    A[POST /Customer/Account/Login] --> B[ValidateLoginAsync]
-    B -->|Invalid| C[ModelState Error -> Return View]
-    B -->|TwoFactorEnabled| D[InitiateTwoFactorLoginAsync<br/>Send 2FA Email]
-    D --> E[TempData 2FAUserId + RememberMe<br/>Redirect Enter2FACode]
-    B -->|Valid & No 2FA| F[SignInManager.SignInAsync + TrackUserDevice]
-    F --> G[GetPostLoginRedirectUrlAsync]
-    G -->|IsInRole Admin| H[Redirect /Admin/Analytics]
-    G -->|Customer| I[LocalRedirect returnUrl or /]
+    A[POST /Customer/Account/Login] --> B[AccountService.ValidateLoginAsync]
+    B -->|Invalid| C[ModelState Error -> Login View]
+    B -->|TwoFactorEnabled| D[InitiateTwoFactorLoginAsync + Send 2FA Email]
+    D --> E[TempData 2FAUserId + RememberMe -> Enter2FACode]
+    E --> F[POST Verify2FA]
+    F --> G[SignInManager.SignInAsync isPersistent=rememberMe]
+    B -->|Valid & No 2FA| H[SignInManager.SignInAsync isPersistent=model.RememberMe]
+    G --> I[TrackUserDevice + GetPostLoginRedirectUrlAsync]
+    H --> I
+    I -->|IsInRole Admin| J[Redirect /Admin/Analytics/Index]
+    I -->|Customer| K[LocalRedirect returnUrl or /]
 ```
 
-#### Runtime Behavior (`:71-113`, `:411-424`)
-1. Protected by `[ValidateAntiForgeryToken]` and `[EnableRateLimiting("auth")]` (`:72-73`).
-2. `ValidateLoginAsync` (`AccountService.cs:96`) checks credentials, email confirmation, and lockout.
-3. If `requiresTwoFactor`, `InitiateTwoFactorLoginAsync` (`:112`) stores code + expiry in claims, sends `Generate2FACodeEmail`, stores `TempData["2FAUserId"]` and `TempData["RememberMe"]`, and redirects to `Enter2FACode`.
-4. Otherwise signs in, tracks user device via `BaseController.TrackUserDevice`, and calls `GetPostLoginRedirectUrlAsync` (`:411`): Admins always land on `/Admin/Analytics`; Customers follow local `returnUrl` or `/`.
-
-### Workflow 2: Registration & Email OTP Confirmation
-
-#### Runtime Behavior (`:168-255`)
-1. `POST Register` (`:168`) calls `RegisterUserAsync` (`AccountService.cs:160`), setting `UserName = model.Email` (allowing duplicate `Name` display names) and generating a 6-digit OTP.
-2. Dispatches `GenerateEmailConfirmationEmail`, stores verification context, and redirects to `VerifyEmailCode`.
-3. `POST VerifyEmailCode` (`:204`) verifies OTP via constant-time `SecureEquals`, confirms email, and renders `EmailConfirmationSuccess`.
-4. `POST ResendEmailCode` (`:226`) is rate-limited (`"auth"`), pairs with `ResendCode.js` 60-second client cooldown.
-
-### Workflow 3: Popup External Login (Google & Facebook)
+### 2. External OAuth Login & RememberMe Persistence Flow
 
 ```mermaid
-sequenceDiagram
-    participant U as User (Login/Register)
-    participant JS as external-login-popup.js
-    participant AC as AccountController
-    participant P as Google / Facebook OAuth
-    participant AS as AccountService
-
-    U->>JS: Click Google / Facebook submit
-    JS->>JS: window.open 500x640 (fallback if blocked)
-    JS->>AC: POST ExternalLogin (provider, isPopup=true)
-    AC->>P: ChallengeResult with ExternalLoginCallback
-    P-->>AC: GET ExternalLoginCallback?isPopup=true
-    AC->>AS: HandleExternalLoginCallbackAsync
-    AS->>AS: Auto-create/link user using provider name & email
-    AC->>AC: TrackUserDevice + GetPostLoginRedirectUrlAsync
-    AC-->>JS: text/html script -> window.opener.postMessage
-    JS->>U: Main window redirects to target & popup closes
+flowchart TD
+    A[Login/Register UI: #RememberMe checkbox] --> B[external-login-popup.js forwards rememberMe]
+    B --> C[POST ExternalLogin provider, returnUrl, isPopup, rememberMe]
+    C --> D[ChallengeResult -> ExternalLoginCallback?isPopup&rememberMe]
+    D --> E{Existing External Login?}
+    E -->|Yes| F[ExternalLoginSignInAsync isPersistent=rememberMe]
+    E -->|No| G[Find/Create User + AddLoginAsync]
+    G --> H{user.TwoFactorEnabled?}
+    H -->|Yes| I[TempData 2FAUserId + RememberMe -> Enter2FACode]
+    H -->|No| J[SignInManager.SignInAsync user, isPersistent=rememberMe]
+    F --> K{SignInResult}
+    K -->|RequiresTwoFactor| I
+    K -->|Succeeded| L[TrackUserDevice -> PopupCallbackResult / Redirect]
+    J --> L
 ```
 
-#### Runtime Behavior (`:374-448`)
-- `PopupCallbackResult(messageType, redirectUrl)` (`:426-448`) encodes URL safely with `JsonSerializer.Serialize`, invokes `window.opener.postMessage({ type, redirectUrl }, window.location.origin)`, closes popup, or navigates directly if opened in full tab.
+> **Why RememberMe is passed explicitly:** ASP.NET Core Identity's `ExternalLoginSignInAsync(provider, key, isPersistent, bypassTwoFactor)` defaults to session cookies unless `isPersistent` is explicitly `true`. Passing `rememberMe` through `ExternalLogin` → `ExternalLoginCallback` (and storing it in `TempData["RememberMe"]` when 2FA is required) ensures external OAuth users get the exact same persistent vs. session cookie behavior as email/password users.
 
 ---
 
-## Data Flow Analysis
+## Business Rules, Security & Design Decisions
 
-```mermaid
-flowchart LR
-    V[Account Razor Views] --> C[AccountController]
-    C --> AS[AccountService]
-    AS --> UM[UserManager / SignInManager]
-    AS --> Claims[UserClaims OTP Storage]
-    C --> ET[EmailTemplateService] --> ES[EmailSender MailKit]
-    C --> Base[BaseController.TrackUserDevice] --> DT[DeviceTrackingService]
-```
+- **Cryptographic OTP Verification:** All registration, 2FA, and password-reset codes are generated and verified by [`OtpService`](../ApplicationServices.md) using HMAC-SHA256 hashes persisted in `OtpVerifications` (with 5-minute TTL, max 5 failed attempts, and resend cooldown), never stored in plaintext or `System.Random`.
+- **Rate Limiting:** Sensitive `POST` endpoints (`Login`, `Verify2FA`, `Register`, `VerifyEmailCode`, `ResendEmailCode`, `ForgotPassword`, `VerifyResetCode`, `ResendResetCode`, `ResetPassword`) are decorated with `[EnableRateLimiting("auth")]` (10 requests/minute per IP returning HTTP `429`).
+- **Role-Aware Redirect & Open-Redirect Prevention:** `GetPostLoginRedirectUrlAsync` routes `SD.Admin` users to `/Admin/Analytics/Index` and validates `returnUrl` with `Url.IsLocalUrl(returnUrl)` before redirecting.
+- **Account Enumeration Resistance:** `ForgotPassword` displays the verification flow consistently without disclosing whether an email address exists.
+- **Popup OAuth Bridge:** When `isPopup == true`, `ExternalLoginCallback` returns a lightweight HTML script that invokes `window.opener.postMessage(...)` (checked against `window.location.origin` by [`external-login-popup.js`](../Common.md)) and closes the popup window.
+- **Registered Providers:** Only **Google** and **Facebook** OAuth providers are registered in [`Program.cs`](../Program.md) when their configuration keys are present.
 
 ---
 
-## Controllers & Endpoints
+## Database Interactions & Error Handling
 
-**Route:** `/Customer/Account/{action}` · **Auth:** `[AllowAnonymous]` (`:18`)
-
-| Action | HTTP | Line | Protection | Request / Query | Response |
-|---|---|---|---|---|---|
-| `Login` | `GET` | `:64-65` | — | `string? returnUrl` | `Login.cshtml` |
-| `Login` | `POST` | `:71-74` | ✅ Token + `"auth"` RL | `LoginViewModel`, `returnUrl` | View / 2FA / Redirect |
-| `Enter2FACode` | `GET` | `:115-116` | — | `TempData["2FAUserId"]` | `Enter2FACode.cshtml` |
-| `Verify2FA` | `POST` | `:121-123` | ✅ Token | `string code` | Redirect (Admin/Customer) or View |
-| `Register` | `GET` | `:161-162` | — | `string? returnUrl` | `Register.cshtml` |
-| `Register` | `POST` | `:168-171` | ✅ Token + `"auth"` RL | `RegisterViewModel`, `returnUrl` | Redirect `VerifyEmailCode` |
-| `VerifyEmailCode` | `GET` | `:194-195` | — | `string userId` | `VerifyEmailCode.cshtml` |
-| `VerifyEmailCode` | `POST` | `:204-206` | ✅ Token | `VerifyEmailViewModel` | Redirect `EmailConfirmationSuccess` |
-| `ResendEmailCode` | `POST` | `:226-229` | ✅ Token + `"auth"` RL | `string email` | JSON / Redirect |
-| `EmailConfirmationSuccess` | `GET` | `:248-249` | — | — | `EmailConfirmationSuccess.cshtml` |
-| `ForgotPassword` | `GET` | `:258-259` | — | — | `ForgotPassword.cshtml` |
-| `ForgotPassword` | `POST` | `:264-267` | ✅ Token + `"auth"` RL | `ForgotPasswordViewModel` | Redirect `VerifyResetCode` |
-| `VerifyResetCode` | `GET` | `:291-292` | — | `string email` | `VerifyResetCode.cshtml` |
-| `VerifyResetCode` | `POST` | `:297-299` | ✅ Token | `VerifyCodeViewModel` | Redirect `ResetPassword` |
-| `ResendResetCode` | `POST` | `:315-318` | ✅ Token + `"auth"` RL | `string email` | JSON / Redirect |
-| `ResetPassword` | `GET` | `:340-341` | — | `string email` | `ResetPassword.cshtml` |
-| `ResetPassword` | `POST` | `:346-348` | ✅ Token | `ResetPasswordViewModel` | Redirect `ResetPasswordConfirmation` |
-| `ResetPasswordConfirmation` | `GET` | `:364-365` | — | — | `ResetPasswordConfirmation.cshtml` |
-| `ExternalLogin` | `POST` | `:374-376` | ✅ Token | `provider`, `returnUrl`, `isPopup` | `ChallengeResult` |
-| `ExternalLoginCallback` | `GET` | `:383-384` | OAuth callback | `returnUrl`, `remoteError`, `isPopup` | Popup HTML or Redirect |
-| `Logout` | `POST` | `:454-456` | ✅ Token | — | Redirect `/Customer/Home/Home` |
+- **Database Tables:** Reads/writes `AspNetUsers`, `AspNetUserRoles`, `AspNetUserLogins`, `OtpVerifications`, `UserDevices`, and `SecurityActivities`.
+- **Error Handling:** Validation and business rule errors are surfaced through `ModelState` and `TempData["Error"]`; unexpected exceptions are logged via `ILogger<AccountController>` and return safe user-facing messages.
 
 ---
 
-## Frontend Integration
+## Related Automated Tests
 
-- **`Login.cshtml` (`121 lines`) & `Register.cshtml` (`134 lines`):** Include `form[data-external-login-popup="true"]` buttons and load `external-login-popup.js`, `login.js`, and `register.js`.
-- **`VerifyEmailCode.cshtml` (`89 lines`):** Uses `ResendCode.js` to enforce a 60s countdown before enabling `#resendButton`.
-
----
-
-## Business Rules
-
-| Rule | Verified In | Rationale |
-|---|---|---|
-| `UserName = Email`; duplicate display `Name` allowed | `AccountService.cs:160` | Supports multiple users sharing common full names |
-| Admins always land on `/Admin/Analytics` on login | `AccountController.cs:411-424` | Streamlines Admin login & 2FA/OAuth redirection |
-| External OAuth auto-creates & links accounts without extra prompt | `AccountService.cs:360` | Removes redundant confirmation page |
-| Max 10 auth requests/min/IP on sensitive POSTs | `PresentationContainer.cs:62-70` | Mitigates credential stuffing & OTP flooding |
-
----
-
-## Security Analysis
-
-| Control | Status | Details |
-|---|---|---|
-| Anti-Forgery Coverage | ✅ 100% | All state-changing POSTs have `[ValidateAntiForgeryToken]` |
-| Rate Limiting (`"auth"`) | ✅ Active | Applied to `Login`, `Register`, `ResendEmailCode`, `ForgotPassword`, `ResendResetCode` |
-| Constant-Time OTP Check | ✅ Active | `AccountService.SecureEquals` (`:63`) avoids timing leaks |
-| Open Redirect Protection | ✅ Active | `Url.IsLocalUrl(returnUrl)` checked in `GetPostLoginRedirectUrlAsync` |
-| Origin-Locked `postMessage` | ✅ Active | Checks `window.location.origin` in both `PopupCallbackResult` & `external-login-popup.js` |
-| OTP RNG Weakness | ⚠️ Finding | `AccountService.GenerateRandomCode` (`:76`) uses `System.Random` instead of `RandomNumberGenerator` |
-
----
-
-## Hidden Behaviors & Technical Notes
-
-1. **Intentional 2s UI Delay (`login.js`, `register.js`):** Client scripts delay form submission by `2000ms` to show a spinner animation.
-2. **Dead Region Placeholder:** Lines `464–467` of `AccountController.cs` contain an empty `#region Email Sender ( IEmailSender)` stub.
-
----
-
-## Configuration
-
-Requires `Google:ClientId`, `Google:ClientSecret`, `Facebook:ClientId`, `Facebook:ClientSecret`, `GoogleSMTP:Username`, `GoogleSMTP:Password` in `dotnet user-secrets`.
-
----
-
-## Change Log
-
-**Current functionality (verified):** Covered by `AccountControllerTests.cs` (3 tests) and `AccountServiceTests.cs` (3 tests).
+- `LushThreads.Tests/Integration/ExternalLoginPersistenceTests.cs` — Verifies persistent vs. session authentication cookies for existing external users, newly registered external users, and 2FA-enabled external logins, plus `Logout` invalidation.
+- `LushThreads.Tests/Services/AccountServiceTests.cs` & `LushThreads.Tests/Services/OtpServiceTests.cs` — Verifies login, registration, OTP hashing, expiration, lockout/attempt limits, and password reset behavior.
+- `LushThreads.Tests/Integration/SecurityRegressionTests.cs` — Verifies anti-forgery enforcement and rate limiting on auth endpoints.

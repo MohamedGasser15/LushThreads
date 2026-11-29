@@ -1,4 +1,5 @@
 using LushThreads.Application.ServiceInterfaces;
+using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
 using LushThreads.Application.ViewModels.UserAnalytics;
 using LushThreads.Application.Interfaces;
@@ -20,6 +21,8 @@ namespace LushThreads.Application.Services
 
         private readonly IUserRepository _userRepository;
         private readonly IRoleRepository _roleRepository;
+        private readonly ISecurityActivityRepository _securityActivityRepository;
+        private readonly IOrderRepository _orderRepository;
         private readonly UserManager<ApplicationUser> _userManager;
 
         #endregion
@@ -31,14 +34,20 @@ namespace LushThreads.Application.Services
         /// </summary>
         /// <param name="userRepository">Repository for user operations.</param>
         /// <param name="roleRepository">Repository for role operations.</param>
+        /// <param name="securityActivityRepository">Repository for security activity logs.</param>
+        /// <param name="orderRepository">Repository for order records.</param>
         /// <param name="userManager">User manager for Identity operations.</param>
         public UserAnalyticsService(
             IUserRepository userRepository,
             IRoleRepository roleRepository,
+            ISecurityActivityRepository securityActivityRepository,
+            IOrderRepository orderRepository,
             UserManager<ApplicationUser> userManager)
         {
             _userRepository = userRepository;
             _roleRepository = roleRepository;
+            _securityActivityRepository = securityActivityRepository;
+            _orderRepository = orderRepository;
             _userManager = userManager;
         }
 
@@ -51,15 +60,16 @@ namespace LushThreads.Application.Services
         {
             var endDate = DateTime.UtcNow;
             var startDate = endDate.AddDays(-days);
+            var totalUsers = await _userRepository.GetTotalUsersCountAsync();
 
             var model = new UserAnalyticsViewModel
             {
                 UserGrowth = await GetUserGrowthData(startDate, endDate, days),
                 RolesDistribution = await GetRolesDistributionData(),
                 AccountStatus = await GetAccountStatusData(),
-                RegistrationSources = GetRegistrationSourcesData(),
+                RegistrationSources = GetRegistrationSourcesData(totalUsers),
                 RecentActivity = await GetRecentActivityData(),
-                TotalUsers = await _userRepository.GetTotalUsersCountAsync()
+                TotalUsers = totalUsers
             };
 
             return model;
@@ -240,39 +250,42 @@ namespace LushThreads.Application.Services
         }
 
         /// <summary>
-        /// Retrieves registration sources data.
-        /// Note: In a real application, this should come from a database table tracking registration sources.
+        /// Represents registration source availability honestly without fabricating counts or
+        /// conflating linked external logins with original registration source.
         /// </summary>
-        private RegistrationSourcesViewModel GetRegistrationSourcesData()
+        private RegistrationSourcesViewModel GetRegistrationSourcesData(int totalUsers)
         {
-            // In a real app, you would query this from your database
-            // This is a simplified version
+            if (totalUsers <= 0)
+            {
+                return new RegistrationSourcesViewModel();
+            }
+
             return new RegistrationSourcesViewModel
             {
-                Sources = new List<string> { "Website", "Mobile App", "Admin Created", "API" },
-                Counts = new List<int> { 120, 80, 35, 15 },
-                Colors = new List<string> { "#3B82F6", "#8B5CF6", "#10B981", "#F59E0B" }
+                Sources = new List<string> { "Unknown (Not Recorded)" },
+                Counts = new List<int> { totalUsers },
+                Colors = new List<string> { "#6B7280" }
             };
         }
 
         /// <summary>
-        /// Retrieves recent activity data (new users, logins, purchases).
-        /// Note: Login and purchase data require additional tracking; these are placeholders.
+        /// Retrieves recent activity data from persisted users, security login activities, and orders.
         /// </summary>
         private async Task<RecentActivityViewModel> GetRecentActivityData()
         {
             var today = DateTime.UtcNow.Date;
             var yesterday = today.AddDays(-1);
-            var last24Hours = DateTime.UtcNow.AddHours(-24);
+            var last24Hours = DateTime.Now.AddHours(-24);
 
             var newUsersToday = await _userRepository.GetNewUsersCountAsync(today, today.AddDays(1));
-
-            // For logins, you would need to track login activity separately
-            // This is a placeholder - you would need to implement actual login tracking
-            var loginsLast24Hours = 124; // Placeholder
-
-            // For purchases, you would query your order system
-            var purchasesYesterday = 42; // Placeholder
+            var loginsLast24Hours = await _securityActivityRepository.CountAsync(a =>
+                (a.ActivityType == "KnownDeviceLogin" || a.ActivityType == "NewDeviceLogin") &&
+                a.ActivityDate >= last24Hours);
+            var purchasesYesterday = await _orderRepository.CountAsync(o =>
+                o.OrderDate >= yesterday &&
+                o.OrderDate < today &&
+                o.OrderStatus != OrderStatuses.Cancelled &&
+                o.OrderStatus != OrderStatuses.Refunded);
 
             return new RecentActivityViewModel
             {

@@ -1,4 +1,5 @@
 ﻿using LushThreads.Application.ServiceInterfaces;
+using LushThreads.Application.ViewModels.Users;
 using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
 using Microsoft.AspNetCore.Authorization;
@@ -49,7 +50,16 @@ namespace LushThreads.Web.Areas.Admin.Controllers
             if (user == null)
                 return NotFound();
 
-            return View(user);
+            var viewModel = new EditUserViewModel
+            {
+                Id = user.Id,
+                Name = user.Name,
+                Email = user.Email ?? string.Empty,
+                RoleId = user.RoleId ?? string.Empty,
+                RoleList = await _userService.GetRoleOptionsAsync()
+            };
+
+            return View(viewModel);
         }
 
         /// <summary>
@@ -57,28 +67,41 @@ namespace LushThreads.Web.Areas.Admin.Controllers
         /// </summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(ApplicationUser user)
+        public async Task<IActionResult> Edit(EditUserViewModel viewModel)
         {
             var currentUser = await _userManager.GetUserAsync(User);
             if (currentUser == null)
                 return NotFound();
 
+            if (!ModelState.IsValid)
+            {
+                viewModel.RoleList = await _userService.GetRoleOptionsAsync();
+                return View(viewModel);
+            }
+
+            var updatedUser = new ApplicationUser
+            {
+                Id = viewModel.Id,
+                Name = viewModel.Name,
+                RoleId = viewModel.RoleId
+            };
+
             bool success = await _userService.UpdateUserAsync(
-                user,
+                updatedUser,
                 currentUser.Id,
-                HttpContext.Connection.RemoteIpAddress?.ToString()
+                HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown"
             );
 
             if (success)
             {
-                TempData["Success"] = $"User ('{user.Name}') updated successfully";
+                TempData["Success"] = $"User ('{viewModel.Name}') updated successfully";
                 return RedirectToAction(nameof(Index));
             }
             else
             {
-                TempData["Error"] = "Oops! Something went wrong. Please try again.";
-                user.RoleList = (await _userService.GetUserForEditAsync(user.Id))?.RoleList;
-                return View(user);
+                TempData["Error"] = "Unable to update user. Protected demo admin roles cannot be changed.";
+                viewModel.RoleList = await _userService.GetRoleOptionsAsync();
+                return View(viewModel);
             }
         }
 
@@ -96,7 +119,7 @@ namespace LushThreads.Web.Areas.Admin.Controllers
             bool success = await _userService.DeleteUserAsync(
                 userId,
                 currentUser.Id,
-                HttpContext.Connection.RemoteIpAddress?.ToString()
+                HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown"
             );
 
             if (success)
@@ -114,6 +137,8 @@ namespace LushThreads.Web.Areas.Admin.Controllers
         /// <summary>
         /// Locks or unlocks a user account.
         /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> LockUnlock(string userId)
         {
             var currentUser = await _userManager.GetUserAsync(User);
@@ -123,7 +148,7 @@ namespace LushThreads.Web.Areas.Admin.Controllers
             var result = await _userService.LockUnlockUserAsync(
                 userId,
                 currentUser.Id,
-                HttpContext.Connection.RemoteIpAddress?.ToString()
+                HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown"
             );
 
             if (result.Success)

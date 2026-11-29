@@ -3,6 +3,7 @@ using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Application.Services;
 using LushThreads.Application.ViewModels.Auth;
 using LushThreads.Domain.Entites;
+using LushThreads.Domain.Enums;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Logging;
@@ -19,6 +20,7 @@ namespace LushThreads.Tests
         private readonly Mock<IEmailTemplateService> _templateMock = new();
         private readonly Mock<ISecurityActivityRepository> _secRepoMock = new();
         private readonly Mock<IUserDeviceRepository> _deviceRepoMock = new();
+        private readonly Mock<IOtpService> _otpServiceMock = new();
         private readonly Mock<ILogger<AccountService>> _loggerMock = new();
         private readonly AccountService _sut;
 
@@ -33,6 +35,7 @@ namespace LushThreads.Tests
                 _templateMock.Object,
                 _secRepoMock.Object,
                 _deviceRepoMock.Object,
+                _otpServiceMock.Object,
                 _loggerMock.Object);
         }
 
@@ -60,15 +63,16 @@ namespace LushThreads.Tests
             _userManagerMock.Setup(m => m.FindByEmailAsync("new@test.com")).ReturnsAsync((ApplicationUser?)null);
             _userManagerMock.Setup(m => m.CreateAsync(It.IsAny<ApplicationUser>(), "Password1")).ReturnsAsync(IdentityResult.Success);
             _userManagerMock.Setup(m => m.AddToRoleAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>())).ReturnsAsync(IdentityResult.Success);
-            _userManagerMock.Setup(m => m.GetClaimsAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(new List<System.Security.Claims.Claim>());
-            _userManagerMock.Setup(m => m.AddClaimAsync(It.IsAny<ApplicationUser>(), It.IsAny<System.Security.Claims.Claim>())).ReturnsAsync(IdentityResult.Success);
+            _otpServiceMock
+                .Setup(o => o.GenerateOtpAsync(It.IsAny<string>(), OtpPurpose.EmailVerification, "new@test.com", default))
+                .ReturnsAsync(new OtpGenerationResult(true, null, "654321"));
 
             var (success, _, user, code) = await _sut.RegisterUserAsync(model);
 
             Assert.True(success);
-            Assert.Equal("new@test.com", user.UserName);
+            Assert.Equal("new@test.com", user!.UserName);
             Assert.Equal("Mohamed Gasser", user.Name);
-            Assert.False(string.IsNullOrWhiteSpace(code));
+            Assert.Equal("654321", code);
         }
 
         [Fact]

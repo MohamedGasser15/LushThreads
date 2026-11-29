@@ -1,5 +1,5 @@
-﻿@using LushThreads.Domain.Entites
-@model ApplicationUser
+﻿@using LushThreads.Application.ViewModels.Users
+@model EditUserViewModel
 @{
     var title = "Edit User";
     var actionText = "Update";
@@ -58,7 +58,7 @@
                     User Role <span class="text-red-500">*</span>
                 </label>
                 <div class="relative border border-gray-300 sm:border-2 rounded-md shadow-sm">
-                    <select asp-for="RoleId" asp-items="@Model.RoleList"
+                    <select asp-for="RoleId" asp-items="@(new SelectList(Model.RoleList, "Value", "Text"))"
                             class="appearance-none focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary block w-full pl-3 pr-8 sm:pr-10 py-2 sm:py-3 text-sm sm:text-base border-gray-300 rounded-md transition duration-150 ease-in-out">
                         <option disabled selected>-- Select Role --</option>
                     </select>

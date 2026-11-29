@@ -1,7 +1,7 @@
 @using LushThreads.Application.ViewModels.Cart
 @model CartViewModel
 
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="~/css/tailwind.output.css" asp-append-version="true" />
 <div class="min-h-screen bg-white py-8 px-4 sm:px-6 lg:px-8">
     <!-- Success Notification -->
     @if (TempData["SuccessMessage"] != null)
@@ -54,9 +54,9 @@
                                     <!-- Product Info -->
                                     <div class="col-span-6 flex items-center space-x-4">
                                         <div class="flex-shrink-0">
-                                            @if (!string.IsNullOrEmpty(item.Product.imgUrl))
+                                            @if (!string.IsNullOrEmpty(item.Product?.imgUrl))
                                             {
-                                                <img src="@item.Product.imgUrl" alt="@item.Product.Product_Name" class="w-20 h-20 object-cover rounded-lg">
+                                                <img src="@item.Product.imgUrl" alt="@item.Product.Product_Name" class="w-20 h-20 object-cover rounded-lg" onerror="this.onerror=null;this.src='/img/placeholder.svg';">
                                             }
                                             else
                                             {
@@ -68,8 +68,8 @@
                                             }
                                         </div>
                                         <div class="flex-1 min-w-0">
-                                            <h3 class="font-medium text-gray-900 truncate">@item.Product.Product_Name</h3>
-                                            <p class="text-sm text-gray-500 mt-1 line-clamp-1">@item.Product.Product_Description</p>
+                                            <h3 class="font-medium text-gray-900 truncate">@(item.Product?.Product_Name ?? "Product")</h3>
+                                            <p class="text-sm text-gray-500 mt-1 line-clamp-1">@(item.Product?.Product_Description ?? "")</p>
 
                                             <!-- Size Display -->
                                             <div class="mt-2">
@@ -78,7 +78,7 @@
                                                     <span class="text-sm font-medium text-gray-700 mr-2">Size:</span>
 
                                                     <!-- Size Display -->
-                                                    @if (item.Product.Stocks != null && item.Product.Stocks.Any(s => s.Size == item.Size))
+                                                    @if (item.Product?.Stocks != null && item.Product.Stocks.Any(s => s.Size == item.Size))
                                                     {
                                                         <div class="inline-flex items-center justify-center px-3 py-1 rounded-full
                         bg-[#f0f7f6] text-[#088178] border border-[#cce7d0]
@@ -97,7 +97,7 @@
 
                                     <!-- Price -->
                                     <div class="col-span-2 text-center text-gray-700 font-medium">
-                                        @item.Product.Product_Price.ToString("C")
+                                        @((item.Product?.Product_Price ?? 0m).ToString("C"))
                                     </div>
 
                                     <!-- Quantity -->
@@ -127,7 +127,7 @@
 
                                     <!-- Total & Remove -->
                                     <div class="col-span-2 flex items-center justify-end space-x-4">
-                                        <span class="font-medium text-gray-900">@((item.Quantity * item.Product.Product_Price).ToString("C"))</span>
+                                        <span class="font-medium text-gray-900">@((item.Quantity * (item.Product?.Product_Price ?? 0m)).ToString("C"))</span>
                                         <form asp-action="RemoveFromCart" method="post" id="removeForm-@item.Id">
                                             <input type="hidden" name="id" value="@item.Id" />
                                             @Html.AntiForgeryToken()
@@ -250,7 +250,7 @@
 </div>
 
 @section Scripts {
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.14.5/dist/sweetalert2.all.min.js" integrity="sha384-YB/DdIkloKoRpclWB8bNcYXWakt57USgtQPDzvnIDHYU0lasD5eWlXVo1S4ODukY" crossorigin="anonymous"></script>
     <script>
         function closeMessage(id) {
             let element = document.getElementById(id);

@@ -1,6 +1,5 @@
 using LushThreads.Domain.Entites;
 using LushThreads.Application.ViewModels.Products;
-using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -49,7 +48,7 @@ namespace LushThreads.Application.ServiceInterfaces
         /// <param name="userId">ID of the user performing the action.</param>
         /// <param name="ipAddress">IP address of the user.</param>
         /// <returns>The created/updated product ID.</returns>
-        Task<int> UpsertProductAsync(ProductViewModel viewModel, IFormFile? file, string? croppedImageData, string userId, string? ipAddress);
+        Task<int> UpsertProductAsync(ProductViewModel viewModel, ImageUploadInput? file, string? croppedImageData, string userId, string? ipAddress);
 
         /// <summary>
         /// Deletes a product and its associated stocks and image.

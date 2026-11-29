@@ -1,0 +1,68 @@
+    /* Cancel Order Modal Styles */
+    #cancelOrderModal {
+        transition: opacity 0.3s ease;
+    }
+
+        #cancelOrderModal.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        #cancelOrderModal > div {
+            transform: translateY(0);
+            transition: transform 0.3s ease;
+        }
+
+        #cancelOrderModal.hidden > div {
+            transform: translateY(-20px);
+        }
+    .animate-fade-in {
+        animation: fadeIn 0.3s ease-out forwards;
+    }
+
+    @keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .animate-fade-out {
+        animation: fadeOut 0.3s ease-out forwards;
+    }
+
+    @keyframes fadeOut {
+        from {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        to {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+    }
+
+    .shadow-xs {
+        box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    }
+
+    .primary-dark {
+        background-color: #076b63;
+    }
+
+    /* Transition for smooth expansion/collapse */
+    [id$="-detail"] {
+        transition: all 0.3s ease;
+        max-height: 0;
+        overflow: hidden;
+    }
+
+        [id$="-detail"]:not(.hidden) {
+            max-height: 2000px; /* Adjust based on your content */
+        }

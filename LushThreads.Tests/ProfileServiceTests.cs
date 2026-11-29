@@ -2,6 +2,7 @@ using LushThreads.Application.Interfaces;
 using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Application.Services;
 using LushThreads.Domain.Entites;
+using LushThreads.Domain.Enums;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Logging;
@@ -19,6 +20,7 @@ namespace LushThreads.Tests
         private readonly Mock<IAdminActivityService> _activityMock = new();
         private readonly Mock<IEmailSender> _emailMock = new();
         private readonly Mock<IEmailTemplateService> _templateMock = new();
+        private readonly Mock<IOtpService> _otpServiceMock = new();
         private readonly Mock<ILogger<ProfileService>> _loggerMock = new();
         private readonly ProfileService _sut;
 
@@ -28,11 +30,15 @@ namespace LushThreads.Tests
                 _userManagerMock.Object,
                 _orderRepoMock.Object,
                 _detailRepoMock.Object,
+                new Mock<IStockRepository>().Object,
+                new Mock<IStripePaymentGateway>().Object,
+                new Mock<IAppTransactionManager>().Object,
                 _deviceRepoMock.Object,
                 _secRepoMock.Object,
                 _activityMock.Object,
                 _emailMock.Object,
                 _templateMock.Object,
+                _otpServiceMock.Object,
                 _loggerMock.Object);
         }
 
@@ -44,16 +50,30 @@ namespace LushThreads.Tests
         }
 
         [Fact]
-        public async Task VerifyEmailCodeAsync_ReturnsTrue_WhenCodeMatches()
+        public async Task VerifyEmailCodeAsync_ReturnsTrue_WhenOtpValid()
         {
-            var result = await _sut.VerifyEmailCodeAsync("u-1", "123456", "123456");
+            var user = new ApplicationUser { Id = "u-1", Email = "user@test.com" };
+            _userManagerMock.Setup(m => m.FindByIdAsync("u-1")).ReturnsAsync(user);
+            _otpServiceMock
+                .Setup(o => o.VerifyOtpAsync("u-1", OtpPurpose.EmailVerification, "123456", "user@test.com", default))
+                .ReturnsAsync(new OtpVerificationResult(true, null));
+            _userManagerMock.Setup(m => m.GenerateEmailConfirmationTokenAsync(user)).ReturnsAsync("tok");
+            _userManagerMock.Setup(m => m.ConfirmEmailAsync(user, "tok")).ReturnsAsync(IdentityResult.Success);
+
+            var result = await _sut.VerifyEmailCodeAsync("u-1", "123456");
             Assert.True(result);
         }
 
         [Fact]
-        public async Task VerifyAndEnable2FAAsync_ReturnsFalse_WhenExpired()
+        public async Task VerifyAndEnable2FAAsync_ReturnsFalse_WhenOtpInvalidOrExpired()
         {
-            var result = await _sut.VerifyAndEnable2FAAsync("u-1", "123456", "123456", DateTime.UtcNow.AddMinutes(-5));
+            var user = new ApplicationUser { Id = "u-1", Email = "user@test.com" };
+            _userManagerMock.Setup(m => m.FindByIdAsync("u-1")).ReturnsAsync(user);
+            _otpServiceMock
+                .Setup(o => o.VerifyOtpAsync("u-1", OtpPurpose.TwoFactorAuthentication, "123456", "user@test.com", default))
+                .ReturnsAsync(new OtpVerificationResult(false, "Invalid or expired verification code."));
+
+            var result = await _sut.VerifyAndEnable2FAAsync("u-1", "123456");
             Assert.False(result);
         }
     }

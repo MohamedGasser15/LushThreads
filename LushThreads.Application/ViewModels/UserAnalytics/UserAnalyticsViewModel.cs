@@ -8,11 +8,11 @@ namespace LushThreads.Application.ViewModels.UserAnalytics
 {
     public class UserAnalyticsViewModel
     {
-        public UserGrowthViewModel UserGrowth { get; set; }
-        public UserRolesDistributionViewModel RolesDistribution { get; set; }
-        public UserStatusViewModel AccountStatus { get; set; }
-        public RegistrationSourcesViewModel RegistrationSources { get; set; }
-        public RecentActivityViewModel RecentActivity { get; set; }
+        public UserGrowthViewModel UserGrowth { get; set; } = new();
+        public UserRolesDistributionViewModel RolesDistribution { get; set; } = new();
+        public UserStatusViewModel AccountStatus { get; set; } = new();
+        public RegistrationSourcesViewModel RegistrationSources { get; set; } = new();
+        public RecentActivityViewModel RecentActivity { get; set; } = new();
         public int TotalUsers { get; set; }
     }
 }

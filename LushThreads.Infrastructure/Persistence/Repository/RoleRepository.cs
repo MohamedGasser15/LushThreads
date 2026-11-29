@@ -45,7 +45,10 @@ namespace LushThreads.Infrastructure.Persistence.Repository
             try
             {
                 _logger.LogDebug("Retrieving all role names.");
-                var roles = await _db.Roles.Select(r => r.Name).ToListAsync();
+                var roles = await _db.Roles
+                    .Where(r => r.Name != null)
+                    .Select(r => r.Name ?? string.Empty)
+                    .ToListAsync();
                 _logger.LogInformation("Retrieved {Count} role names.", roles.Count);
                 return roles;
             }

@@ -3,6 +3,7 @@ using LushThreads.Application.ViewModels.Auth;
 using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
 using LushThreads.Web.Areas.Customer.Controllers;
+using LushThreads.Web.Configurations;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
@@ -22,10 +23,14 @@ namespace LushThreads.Tests
         private readonly Mock<UserManager<ApplicationUser>> _userManagerMock = TestHelpers.CreateUserManagerMock();
         private readonly Mock<IEmailSender> _emailMock = new();
         private readonly Mock<SignInManager<ApplicationUser>> _signInManagerMock;
+        private readonly Mock<IPublicBaseUrlResolver> _publicBaseUrlResolverMock = new();
         private readonly AccountController _sut;
 
         public AccountControllerTests()
         {
+            _publicBaseUrlResolverMock
+                .Setup(r => r.BuildAbsoluteUrl(It.IsAny<HttpRequest?>(), It.IsAny<string?>()))
+                .Returns((HttpRequest? _, string? path) => "https://lushthreads.test" + (path ?? ""));
             _signInManagerMock = TestHelpers.CreateSignInManagerMock(_userManagerMock.Object);
             _sut = new AccountController(
                 _accountServiceMock.Object,
@@ -34,7 +39,8 @@ namespace LushThreads.Tests
                 _userManagerMock.Object,
                 _emailMock.Object,
                 _signInManagerMock.Object,
-                NullLogger<AccountController>.Instance);
+                NullLogger<AccountController>.Instance,
+                _publicBaseUrlResolverMock.Object);
 
             var httpContext = new DefaultHttpContext();
             httpContext.Session = new TestSession();
@@ -83,7 +89,7 @@ namespace LushThreads.Tests
         {
             var user = new ApplicationUser { Id = "u-2", Email = "g@test.com" };
             _accountServiceMock
-                .Setup(s => s.HandleExternalLoginCallbackAsync("/", null!))
+                .Setup(s => s.HandleExternalLoginCallbackAsync("/", null!, false))
                 .ReturnsAsync((true, null!, user, "Google", "/"));
             _userManagerMock.Setup(m => m.IsInRoleAsync(user, SD.Admin)).ReturnsAsync(false);
 

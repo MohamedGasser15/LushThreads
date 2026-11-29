@@ -1,0 +1,60 @@
+<!-- Quick View Modal -->
+<div class="modal-overlay" id="quickViewModal" role="dialog" aria-modal="true" aria-labelledby="quickViewProductName">
+    <div class="quick-view-modal animate-modal">
+        <div class="modal-header">
+            <h3 class="modal-title" id="quickViewProductName"></h3>
+            <button type="button" class="close-modal" aria-label="Close quick view" onclick="hideQuickViewModal()">&times;</button>
+        </div>
+        <div class="quick-view-content">
+            <div class="quick-view-image">
+                <img id="quickViewProductImage" src="" alt="Product Image">
+            </div>
+            <div class="quick-view-details">
+                <div class="quick-view-rating" id="quickViewRating"></div>
+                <h4 class="quick-view-price" id="quickViewPrice"></h4>
+                <p class="quick-view-description" id="quickViewDescription"></p>
+                <div class="quick-view-sizes">
+                    <span class="size-label">Size:</span>
+                    <div class="size-options" id="quickViewSizes"></div>
+                </div>
+                <div class="quick-view-actions">
+                    <div class="quantity-selector">
+                        <label class="quantity-label" for="quickViewQuantityInput">Quantity:</label>
+                        <div class="quantity-controls">
+                            <button type="button" class="quantity-btn" id="quickViewDecrementQty" aria-label="Decrease quantity">-</button>
+                            <input type="number" id="quickViewQuantityInput" class="quantity-input" value="1" min="1" max="10">
+                            <button type="button" class="quantity-btn" id="quickViewIncrementQty" aria-label="Increase quantity">+</button>
+                        </div>
+                    </div>
+                    <button type="button" class="modal-button confirm-button" id="quickViewAddToCart">Add to Cart</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Size and Quantity Selection Modal -->
+<div class="modal-overlay" id="sizeModal" role="dialog" aria-modal="true" aria-labelledby="sizeModalTitle">
+    <div class="size-modal">
+        <div class="modal-header">
+            <h3 class="modal-title" id="sizeModalTitle">Select Size &amp; Quantity</h3>
+            <button type="button" class="close-modal" aria-label="Close size selection" onclick="hideSizeModal()">&times;</button>
+        </div>
+        <div class="size-options" id="sizeOptionsContainer">
+            <!-- Size options populated dynamically -->
+        </div>
+        <div class="quantity-selector">
+            <label class="quantity-label" for="quantityInput">Quantity:</label>
+            <div class="quantity-controls">
+                <button type="button" class="quantity-btn" id="decrementQty" aria-label="Decrease quantity">-</button>
+                <input type="number" id="quantityInput" class="quantity-input" value="1" min="1" max="10">
+                <button type="button" class="quantity-btn" id="incrementQty" aria-label="Increase quantity">+</button>
+            </div>
+        </div>
+        <div class="stock-info" id="stockInfo"></div>
+        <div class="modal-actions">
+            <button type="button" class="modal-button cancel-button" onclick="hideSizeModal()">Cancel</button>
+            <button type="button" class="modal-button confirm-button" id="confirmAddToCart" disabled>Add to Cart</button>
+        </div>
+    </div>
+</div>

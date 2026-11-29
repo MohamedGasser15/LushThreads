@@ -9,7 +9,7 @@ namespace LushThreads.Application.ViewModels.Products
 {
     public class OrderVM
     {
-        public OrderHeader OrderHeader { get; set; }
-        public IEnumerable<OrderDetail> OrderDetails { get; set; }
+        public OrderHeader OrderHeader { get; set; } = new();
+        public IEnumerable<OrderDetail> OrderDetails { get; set; } = Enumerable.Empty<OrderDetail>();
     }
 }

@@ -36,7 +36,9 @@ namespace LushThreads.Infrastructure.Persistence.Repository
 
         public async Task<decimal> GetInventoryValueAsync()
         {
-            return await _db.Stocks.SumAsync(s => s.Quantity * s.Product.Product_Price);
+            return await _db.Stocks
+                .Where(s => s.Product != null)
+                .SumAsync(s => s.Quantity * (s.Product != null ? s.Product.Product_Price : 0m));
         }
 
         public async Task<int> GetLowStockCountAsync(int threshold)
@@ -50,23 +52,22 @@ namespace LushThreads.Infrastructure.Persistence.Repository
         public async Task<List<LowStockItem>> GetLowStockItemsAsync(int threshold)
         {
             return await _db.Stocks
-                .Include(s => s.Product)
-                    .ThenInclude(p => p.Category)
-                .Include(s => s.Product.OrderDetails)
-                    .ThenInclude(od => od.OrderHeader)
-                .Where(s => s.Quantity <= threshold)
+                .Where(s => s.Quantity <= threshold && s.Product != null && s.Product.Category != null)
                 .OrderBy(s => s.Quantity)
                 .Select(s => new LowStockItem
                 {
-                    ProductName = s.Product.Product_Name,
-                    Category = s.Product.Category.Category_Name,
+                    ProductName = s.Product != null ? s.Product.Product_Name : string.Empty,
+                    Category = s.Product != null && s.Product.Category != null ? s.Product.Category.Category_Name : string.Empty,
                     Size = s.Size,
                     CurrentStock = s.Quantity,
                     Threshold = threshold,
-                    LastSoldDate = s.Product.OrderDetails
-                        .OrderByDescending(od => od.OrderHeader.OrderDate)
-                        .Select(od => (DateTime?)od.OrderHeader.OrderDate)
-                        .FirstOrDefault()
+                    LastSoldDate = s.Product != null
+                        ? s.Product.OrderDetails
+                            .Where(od => od.OrderHeader != null)
+                            .OrderByDescending(od => od.OrderHeader!.OrderDate)
+                            .Select(od => (DateTime?)od.OrderHeader!.OrderDate)
+                            .FirstOrDefault()
+                        : null
                 })
                 .ToListAsync();
         }
@@ -75,9 +76,119 @@ namespace LushThreads.Infrastructure.Persistence.Repository
             return await _db.Stocks.CountAsync(s => s.Quantity > lowStockThreshold);
         }
 
+        private static readonly SemaphoreSlim InMemoryStockLock = new(1, 1);
+
         public async Task<int> GetOutOfStockCountAsync(int outOfStockThreshold)
         {
             return await _db.Stocks.CountAsync(s => s.Quantity < outOfStockThreshold);
+        }
+
+        public async Task<bool> TryDeductStockAsync(int productId, string size, int quantity, CancellationToken cancellationToken = default)
+        {
+            if (quantity <= 0 || string.IsNullOrWhiteSpace(size))
+                return false;
+
+            if (_db.Database.IsRelational())
+            {
+                var matchingCount = await _db.Stocks
+                    .CountAsync(s => s.Product_Id == productId && s.Size == size, cancellationToken);
+
+                if (matchingCount > 1)
+                    throw new InvalidOperationException($"Duplicate stock records found for Product ID {productId} and size '{size}'.");
+                if (matchingCount == 0)
+                    return false;
+
+                var rows = await _db.Stocks
+                    .Where(s => s.Product_Id == productId && s.Size == size && s.Quantity >= quantity)
+                    .ExecuteUpdateAsync(
+                        s => s.SetProperty(x => x.Quantity, x => x.Quantity - quantity),
+                        cancellationToken);
+
+                DetachTrackedStocks(productId, size);
+                return rows == 1;
+            }
+
+            await InMemoryStockLock.WaitAsync(cancellationToken);
+            try
+            {
+                var matches = await _db.Stocks
+                    .Where(s => s.Product_Id == productId && s.Size == size)
+                    .ToListAsync(cancellationToken);
+
+                if (matches.Count > 1)
+                    throw new InvalidOperationException($"Duplicate stock records found for Product ID {productId} and size '{size}'.");
+
+                var stock = matches.FirstOrDefault();
+                if (stock == null || stock.Quantity < quantity)
+                    return false;
+
+                stock.Quantity -= quantity;
+                await _db.SaveChangesAsync(cancellationToken);
+                return true;
+            }
+            finally
+            {
+                InMemoryStockLock.Release();
+            }
+        }
+
+        public async Task<bool> RestoreStockAsync(int productId, string size, int quantity, CancellationToken cancellationToken = default)
+        {
+            if (quantity <= 0 || string.IsNullOrWhiteSpace(size))
+                return false;
+
+            if (_db.Database.IsRelational())
+            {
+                var matchingCount = await _db.Stocks
+                    .CountAsync(s => s.Product_Id == productId && s.Size == size, cancellationToken);
+
+                if (matchingCount > 1)
+                    throw new InvalidOperationException($"Duplicate stock records found for Product ID {productId} and size '{size}'.");
+                if (matchingCount == 0)
+                    return false;
+
+                var rows = await _db.Stocks
+                    .Where(s => s.Product_Id == productId && s.Size == size)
+                    .ExecuteUpdateAsync(
+                        s => s.SetProperty(x => x.Quantity, x => x.Quantity + quantity),
+                        cancellationToken);
+
+                DetachTrackedStocks(productId, size);
+                return rows == 1;
+            }
+
+            await InMemoryStockLock.WaitAsync(cancellationToken);
+            try
+            {
+                var matches = await _db.Stocks
+                    .Where(s => s.Product_Id == productId && s.Size == size)
+                    .ToListAsync(cancellationToken);
+
+                if (matches.Count > 1)
+                    throw new InvalidOperationException($"Duplicate stock records found for Product ID {productId} and size '{size}'.");
+
+                var stock = matches.FirstOrDefault();
+                if (stock == null)
+                    return false;
+
+                stock.Quantity += quantity;
+                await _db.SaveChangesAsync(cancellationToken);
+                return true;
+            }
+            finally
+            {
+                InMemoryStockLock.Release();
+            }
+        }
+
+        private void DetachTrackedStocks(int productId, string size)
+        {
+            foreach (var entry in _db.ChangeTracker.Entries<Stock>()
+                .Where(e => e.Entity.Product_Id == productId && e.Entity.Size == size)
+                .ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
         }
     }
 }

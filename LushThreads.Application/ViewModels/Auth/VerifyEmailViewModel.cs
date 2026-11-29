@@ -9,10 +9,10 @@ namespace LushThreads.Application.ViewModels.Auth
 {
     public class VerifyEmailViewModel
     {
-        public string UserId { get; set; }
+        public string UserId { get; set; } = string.Empty;
 
         [Required]
         [Display(Name = "Verification Code")]
-        public string Code { get; set; }
+        public string Code { get; set; } = string.Empty;
     }
 }

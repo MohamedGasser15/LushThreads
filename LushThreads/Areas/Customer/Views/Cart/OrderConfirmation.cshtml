@@ -1,7 +1,7 @@
-@using LushThreads.Application.ViewModels.Products
+﻿@using LushThreads.Application.ViewModels.Products
 @model OrderVM
 
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="~/css/tailwind.output.css" asp-append-version="true" />
 
 <div class="min-h-screen bg-white py-12 px-4 sm:px-6 lg:px-8">
     <div class="max-w-3xl mx-auto">
@@ -14,7 +14,7 @@
             </div>
             <h1 class="mt-4 text-3xl font-bold text-gray-900">Order Confirmed!</h1>
             <p class="mt-2 text-lg text-gray-600">Thank you for your purchase</p>
-            <p class="mt-2 text-sm text-gray-500">Order #@Model.OrderHeader.Id � @Model.OrderHeader.OrderDate.ToString("MMMM dd, yyyy")</p>
+            <p class="mt-2 text-sm text-gray-500">Order #@Model.OrderHeader.Id • @Model.OrderHeader.OrderDate.ToString("MMMM dd, yyyy")</p>
         </div>
 
         <!-- Order Details Card -->
@@ -84,10 +84,10 @@
                     <!-- Subtotal (sum of all items) -->
                     @{
                         // Calculate subtotal from order details (should ideally be passed from controller)
-                        var subtotal = Model.OrderHeader.OrderTotal / 1.08; // Reverse calculate subtotal from total (if tax is included)
+                        var subtotal = Model.OrderHeader.OrderTotal / 1.08m; // Reverse calculate subtotal from total (if tax is included)
                         // OR better - pass these values from controller in ViewData/ViewModel
                         var shippingFee = Model.OrderHeader.OrderTotal > 100 ? 0 : 10;
-                        var tax = subtotal * 0.08;
+                        var tax = subtotal * 0.08m;
                         var calculatedTotal = subtotal + shippingFee + tax;
                     }
 
@@ -117,7 +117,7 @@
                class="flex-1 inline-flex justify-center items-center px-6 py-3 border border-gray-300 shadow-sm text-base font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#088178]">
                 Continue Shopping
             </a>
-            <a asp-controller="Order" asp-action="Details" asp-route-id="@Model.OrderHeader.Id"
+            <a asp-area="Customer" asp-controller="Profile" asp-action="Orders"
                class="flex-1 inline-flex justify-center items-center px-6 py-3 border border-transparent text-base font-medium rounded-md shadow-sm text-white bg-[#088178] hover:bg-[#06615a] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#088178]">
                 View Order Details
             </a>

@@ -1,8 +1,9 @@
 using LushThreads.Application.ServiceInterfaces;
+using LushThreads.Application.ViewModels.Common;
+using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
 using LushThreads.Application.Interfaces;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
@@ -22,6 +23,7 @@ namespace LushThreads.Application.Services
         private readonly RoleManager<IdentityRole> _roleManager;
         private readonly IRoleRepository _roleRepository;
         private readonly IUserDeviceRepository _userDeviceRepository; // Assuming UserDevice exists
+        private readonly IOrderRepository? _orderRepository;
         private readonly IAdminActivityService _adminActivityService;
         private readonly ILogger<UserService> _logger;
 
@@ -35,12 +37,14 @@ namespace LushThreads.Application.Services
             IRoleRepository roleRepository,
             IUserDeviceRepository userDeviceRepository,
             IAdminActivityService adminActivityService,
-            ILogger<UserService> logger)
+            ILogger<UserService> logger,
+            IOrderRepository? orderRepository = null)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _roleRepository = roleRepository;
             _userDeviceRepository = userDeviceRepository;
+            _orderRepository = orderRepository;
             _adminActivityService = adminActivityService;
             _logger = logger;
         }
@@ -62,16 +66,14 @@ namespace LushThreads.Application.Services
         }
 
         /// <summary>
-        /// Gets a list of all roles as SelectListItem for dropdowns.
+        /// Gets a list of all roles as SelectOptionDto for dropdowns.
         /// </summary>
-        private Task<IEnumerable<SelectListItem>> GetRoleListAsync()
+        public Task<IEnumerable<SelectOptionDto>> GetRoleOptionsAsync()
         {
             var roles = _roleManager.Roles.ToList();
-            IEnumerable<SelectListItem> result = roles.Select(r => new SelectListItem
-            {
-                Text = r.Name,
-                Value = r.Id
-            }).ToList();
+            IEnumerable<SelectOptionDto> result = roles
+                .Select(r => new SelectOptionDto(r.Id, r.Name ?? string.Empty))
+                .ToList();
             return Task.FromResult(result);
         }
 
@@ -108,8 +110,6 @@ namespace LushThreads.Application.Services
                 user.RoleId = role?.Id;
             }
 
-            // Populate role list for dropdown
-            user.RoleList = await GetRoleListAsync();
             return user;
         }
 
@@ -128,6 +128,17 @@ namespace LushThreads.Application.Services
                     return false;
                 }
 
+                // Protect shared demo admin from role demotion/removal
+                if (SD.IsDemoAdmin(user.Email) && updatedUser.RoleId != null)
+                {
+                    var requestedRole = await _roleManager.FindByIdAsync(updatedUser.RoleId);
+                    if (requestedRole == null || !string.Equals(requestedRole.Name, SD.Admin, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _logger.LogWarning("Blocked attempt to change role of demo admin user {UserId}.", user.Id);
+                        return false;
+                    }
+                }
+
                 // Update name
                 user.Name = updatedUser.Name;
 
@@ -136,7 +147,7 @@ namespace LushThreads.Application.Services
                 if (updatedUser.RoleId != null)
                 {
                     var newRole = await _roleManager.FindByIdAsync(updatedUser.RoleId);
-                    if (newRole != null)
+                    if (newRole != null && !string.IsNullOrEmpty(newRole.Name))
                     {
                         if (currentRoles.Any())
                         {
@@ -186,6 +197,32 @@ namespace LushThreads.Application.Services
                     return false;
                 }
 
+                if (SD.IsDemoAdmin(user.Email))
+                {
+                    _logger.LogWarning("Blocked attempt to delete demo admin user {UserId}.", userId);
+                    return false;
+                }
+
+                if (string.Equals(userId, currentUserId, StringComparison.Ordinal))
+                {
+                    _logger.LogWarning("Blocked self-deletion attempt by admin {AdminId}.", currentUserId);
+                    return false;
+                }
+
+                var actingAdmin = await _userManager.FindByIdAsync(currentUserId);
+                if (actingAdmin != null && SD.IsDemoAdmin(actingAdmin.Email) &&
+                    await _userManager.IsInRoleAsync(user, SD.Admin))
+                {
+                    _logger.LogWarning("Blocked attempt by demo admin {AdminId} to delete admin user {UserId}.", currentUserId, userId);
+                    return false;
+                }
+
+                if (_orderRepository != null && await _orderRepository.AnyAsync(o => o.ApplicationUserId == userId))
+                {
+                    _logger.LogWarning("Blocked deletion of user {UserId} because historical orders exist.", userId);
+                    return false;
+                }
+
                 // Delete associated user devices (if any)
                 var userDevices = await _userDeviceRepository.GetAllAsync(d => d.UserId == userId);
                 if (userDevices.Any())
@@ -229,16 +266,22 @@ namespace LushThreads.Application.Services
                 if (user == null)
                 {
                     _logger.LogWarning("User {UserId} not found for lock/unlock.", userId);
-                    return (false, false, null);
+                    return (false, false, null!);
                 }
 
-                bool isCurrentlyLocked = user.LockoutEnd != null && user.LockoutEnd > DateTime.Now;
+                if (SD.IsDemoAdmin(user.Email))
+                {
+                    _logger.LogWarning("Blocked attempt to lock/unlock demo admin user {UserId}.", userId);
+                    return (false, false, user.Name);
+                }
+
+                bool isCurrentlyLocked = user.LockoutEnd != null && user.LockoutEnd > DateTimeOffset.UtcNow;
                 bool newLockStatus;
 
                 if (isCurrentlyLocked)
                 {
                     // Unlock
-                    user.LockoutEnd = DateTime.Now;
+                    user.LockoutEnd = DateTimeOffset.UtcNow;
                     newLockStatus = false;
                     await _adminActivityService.LogActivityAsync(
                         currentUserId,
@@ -249,7 +292,7 @@ namespace LushThreads.Application.Services
                 else
                 {
                     // Lock for 10 days
-                    user.LockoutEnd = DateTime.Now.AddDays(10);
+                    user.LockoutEnd = DateTimeOffset.UtcNow.AddDays(10);
                     newLockStatus = true;
                     await _adminActivityService.LogActivityAsync(
                         currentUserId,
@@ -271,7 +314,7 @@ namespace LushThreads.Application.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error toggling lock for user {UserId}.", userId);
-                return (false, false, null);
+                return (false, false, string.Empty);
             }
         }
 

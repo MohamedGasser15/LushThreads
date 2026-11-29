@@ -1,8 +1,10 @@
+using LushThreads.Application.Helpers;
 using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
 using LushThreads.Application.ViewModels.Auth;
 using LushThreads.Application.ViewModels.Profile;
+using LushThreads.Web.Configurations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
@@ -25,6 +27,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         private readonly IEmailSender _emailSender;
         private readonly IEmailTemplateService _emailTemplateService;
         private readonly ILogger<ProfileController> _logger;
+        private readonly IPublicBaseUrlResolver _publicBaseUrlResolver;
 
         #endregion
 
@@ -39,19 +42,22 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// <param name="emailSender">Email sender service.</param>
         /// <param name="emailTemplateService">Service for email templates.</param>
         /// <param name="logger">Logger instance.</param>
+        /// <param name="publicBaseUrlResolver">Resolver for trusted public base URLs.</param>
         public ProfileController(
             IProfileService profileService,
             IDeviceTrackingService deviceTrackingService,
             UserManager<ApplicationUser> userManager,
             IEmailSender emailSender,
             IEmailTemplateService emailTemplateService,
-            ILogger<ProfileController> logger)
+            ILogger<ProfileController> logger,
+            IPublicBaseUrlResolver publicBaseUrlResolver)
             : base(userManager, deviceTrackingService)
         {
             _profileService = profileService;
             _emailSender = emailSender;
             _emailTemplateService = emailTemplateService;
             _logger = logger;
+            _publicBaseUrlResolver = publicBaseUrlResolver;
         }
 
         #endregion
@@ -64,9 +70,12 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> Index()
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var profile = await _profileService.GetProfileAsync(userId);
             if (profile == null)
-                return RedirectToAction("Edit");
+                return NotFound();
 
             return View(profile);
         }
@@ -78,6 +87,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> UpdateName(ProfileViewModel model)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             try
             {
                 await _profileService.UpdateNameAsync(userId, model.Name);
@@ -85,7 +97,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = ex.Message;
+                TempData["ErrorMessage"] = ToSafeProfileError(ex, userId, "Unable to update name. Please try again.");
             }
             return RedirectToAction(nameof(Index));
         }
@@ -97,6 +109,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> UpdateEmail(ProfileViewModel model)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             try
             {
                 await _profileService.UpdateEmailAsync(userId, model.Email);
@@ -104,7 +119,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = ex.Message;
+                TempData["ErrorMessage"] = ToSafeProfileError(ex, userId, "Unable to update email. Please try again.");
             }
             return RedirectToAction(nameof(Index));
         }
@@ -116,14 +131,17 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> UpdatePhone(ProfileViewModel model)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             try
             {
-                await _profileService.UpdatePhoneAsync(userId, model.PhoneNumber);
+                await _profileService.UpdatePhoneAsync(userId, model.PhoneNumber ?? string.Empty);
                 TempData["SuccessMessage"] = "Phone number updated successfully!";
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = ex.Message;
+                TempData["ErrorMessage"] = ToSafeProfileError(ex, userId, "Unable to update phone number. Please try again.");
             }
             return RedirectToAction(nameof(Index));
         }
@@ -135,14 +153,17 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> UpdateAddress(ProfileViewModel model)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             try
             {
-                await _profileService.UpdateAddressAsync(userId, model.Address);
+                await _profileService.UpdateAddressAsync(userId, model.Address ?? string.Empty);
                 TempData["SuccessMessage"] = "Address updated successfully!";
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = ex.Message;
+                TempData["ErrorMessage"] = ToSafeProfileError(ex, userId, "Unable to update address. Please try again.");
             }
             return RedirectToAction(nameof(Index));
         }
@@ -154,14 +175,17 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> UpdatePostalCode(ProfileViewModel model)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             try
             {
-                await _profileService.UpdatePostalCodeAsync(userId, model.PostalCode);
+                await _profileService.UpdatePostalCodeAsync(userId, model.PostalCode ?? string.Empty);
                 TempData["SuccessMessage"] = "Postal code updated successfully!";
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = ex.Message;
+                TempData["ErrorMessage"] = ToSafeProfileError(ex, userId, "Unable to update postal code. Please try again.");
             }
             return RedirectToAction(nameof(Index));
         }
@@ -173,14 +197,17 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> UpdateCountry(ProfileViewModel model)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             try
             {
-                await _profileService.UpdateCountryAsync(userId, model.Country);
+                await _profileService.UpdateCountryAsync(userId, model.Country ?? string.Empty);
                 TempData["SuccessMessage"] = "Country updated successfully!";
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = ex.Message;
+                TempData["ErrorMessage"] = ToSafeProfileError(ex, userId, "Unable to update country. Please try again.");
             }
             return RedirectToAction(nameof(Index));
         }
@@ -195,6 +222,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> Security()
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var model = await _profileService.GetSecurityViewModelAsync(userId);
             if (model == null)
                 return NotFound();
@@ -210,15 +240,17 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> SendEmailVerificationCode()
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             try
             {
-                var code = await _profileService.GenerateEmailVerificationCodeAsync(userId);
-                TempData["EmailVerificationCode"] = code;
-                return RedirectToAction("VerifyEmailCode", new { userId });
+                await _profileService.GenerateEmailVerificationCodeAsync(userId);
+                return RedirectToAction("VerifyEmailCode");
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = ex.Message;
+                TempData["ErrorMessage"] = ToSafeProfileError(ex, userId, "Unable to send verification code. Please try again.");
                 return RedirectToAction("Security");
             }
         }
@@ -227,13 +259,17 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// Displays page to input email verification code.
         /// </summary>
         [HttpGet]
-        public async Task<IActionResult> VerifyEmailCode(string userId)
+        public async Task<IActionResult> VerifyEmailCode()
         {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var user = await _userManager.FindByIdAsync(userId);
             if (user == null)
                 return NotFound();
 
-            return View(new VerifyEmailCodeViewModel { UserId = user.Id, Email = user.Email });
+            return View(new VerifyEmailCodeViewModel { UserId = user.Id, Email = user.Email ?? string.Empty });
         }
 
         /// <summary>
@@ -243,33 +279,30 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> VerifyEmailCode(VerifyEmailCodeViewModel model)
         {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
+            var currentUser = await _userManager.FindByIdAsync(userId);
+            if (currentUser == null)
+                return NotFound();
+
+            model.UserId = currentUser.Id;
+            model.Email = currentUser.Email ?? string.Empty;
+
             if (!ModelState.IsValid)
             {
-                var user = await _userManager.FindByIdAsync(model.UserId);
-                if (user != null)
-                    model.Email = user.Email;
                 ModelState.AddModelError("Code", "Please enter a valid 6-digit code.");
                 return View(model);
             }
 
-            var storedCode = TempData.Peek("EmailVerificationCode")?.ToString();
-            var isValid = await _profileService.VerifyEmailCodeAsync(model.UserId, model.Code, storedCode);
+            var isValid = await _profileService.VerifyEmailCodeAsync(currentUser.Id, model.Code);
 
             if (!isValid)
             {
-                var user = await _userManager.FindByIdAsync(model.UserId);
-                if (user != null)
-                    model.Email = user.Email;
                 ModelState.AddModelError("Code", "Invalid or expired verification code.");
                 return View(model);
             }
-
-            TempData.Remove("EmailVerificationCode");
-
-            // Mark email as confirmed
-            var userToConfirm = await _userManager.FindByIdAsync(model.UserId);
-            userToConfirm.EmailConfirmed = true;
-            await _userManager.UpdateAsync(userToConfirm);
 
             TempData["SuccessMessage"] = "Email verified successfully!";
             return RedirectToAction("Security");
@@ -295,21 +328,25 @@ namespace LushThreads.Web.Areas.Customer.Controllers
                 return View(model);
 
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
+            var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown";
 
             try
             {
                 await _profileService.ChangePasswordAsync(userId, model.CurrentPassword, model.NewPassword, ipAddress);
 
-                // Generate password reset link for email
-                var user = await _userManager.FindByIdAsync(userId);
-                var resetToken = await _userManager.GeneratePasswordResetTokenAsync(user);
-                var passwordResetLink = Url.Action("ResetPassword", "Account",
-                    new { userId = user.Id, code = resetToken }, HttpContext.Request.Scheme);
-
                 // Send confirmation email with template (original logic)
-                var emailBody = _emailTemplateService.GeneratePasswordChangeEmail(user, ipAddress, System.Net.Dns.GetHostName(), DateTime.Now, passwordResetLink);
-                await _emailSender.SendEmailAsync(user.Email, "Your password has been changed", emailBody);
+                var user = await _userManager.FindByIdAsync(userId);
+                if (user != null && !string.IsNullOrEmpty(user.Email))
+                {
+                    var loginLink = _publicBaseUrlResolver.BuildAbsoluteUrl(Request, Url.Action("Login", "Account", new { area = "Customer" }));
+                    var deviceName = Request.Headers["User-Agent"].ToString();
+                    if (string.IsNullOrWhiteSpace(deviceName)) deviceName = "Unknown Device";
+                    var emailBody = _emailTemplateService.GeneratePasswordChangeEmail(user, ipAddress, deviceName, DateTime.UtcNow, loginLink);
+                    await _emailSender.SendEmailAsync(user.Email, "Your password has been changed", emailBody);
+                }
 
                 TempData["SuccessMessage"] = "Password changed successfully!";
                 return RedirectToAction("Security");
@@ -328,15 +365,15 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> Enable2FA()
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             try
             {
-                var code = await _profileService.Initiate2FASetupAsync(userId);
-                HttpContext.Session.SetString("2FA_Code", code);
-                HttpContext.Session.SetString("2FA_User", userId);
-                HttpContext.Session.SetString("2FA_Expiry", DateTime.Now.AddMinutes(5).ToString());
+                await _profileService.Initiate2FASetupAsync(userId);
 
                 var user = await _userManager.FindByIdAsync(userId);
-                return View(new TwoFactorSetupViewModel { Email = user.Email });
+                return View(new TwoFactorSetupViewModel { Email = user?.Email ?? string.Empty });
             }
             catch (Exception ex)
             {
@@ -349,23 +386,17 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// Verifies 2FA code and enables two-factor authentication.
         /// </summary>
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Verify2FACode(string code)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var storedCode = HttpContext.Session.GetString("2FA_Code");
-            var expiryStr = HttpContext.Session.GetString("2FA_Expiry");
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
 
-            if (!DateTime.TryParse(expiryStr, out var expiry))
-                expiry = DateTime.MinValue;
-
-            var isValid = await _profileService.VerifyAndEnable2FAAsync(userId, code, storedCode, expiry);
+            var isValid = await _profileService.VerifyAndEnable2FAAsync(userId, code);
 
             if (isValid)
             {
-                var user = await _userManager.FindByIdAsync(userId);
-                await _userManager.SetTwoFactorEnabledAsync(user, true);
-                HttpContext.Session.Remove("2FA_Code");
-                HttpContext.Session.Remove("2FA_Expiry");
                 TempData["SuccessMessage"] = "Two-factor authentication enabled successfully!";
             }
             else
@@ -384,6 +415,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> Disable2FA()
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             try
             {
                 await _profileService.Disable2FAAsync(userId);
@@ -391,7 +425,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = ex.Message;
+                TempData["ErrorMessage"] = ToSafeProfileError(ex, userId, "Unable to disable two-factor authentication. Please try again.");
             }
             return RedirectToAction("Security");
         }
@@ -416,6 +450,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> ManageDevices()
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var devices = await _profileService.GetUserDevicesAsync(userId);
             return View(devices);
         }
@@ -428,16 +465,25 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> RemoveDevice(string deviceId)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var currentDeviceToken = Request.Cookies["DeviceToken"];
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
+            if (!Guid.TryParse(deviceId, out var parsedDeviceId))
+            {
+                TempData["Error"] = "Invalid device identifier.";
+                return RedirectToAction("ManageDevices");
+            }
+
+            var currentDeviceToken = Request.Cookies["DeviceToken"] ?? string.Empty;
 
             try
             {
-                await _profileService.RemoveDeviceAsync(userId, Guid.Parse(deviceId), currentDeviceToken);
+                await _profileService.RemoveDeviceAsync(userId, parsedDeviceId, currentDeviceToken);
                 TempData["Success"] = "Device removed successfully!";
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ToSafeProfileError(ex, userId, "Unable to remove device. Please try again.");
             }
             return RedirectToAction("ManageDevices");
         }
@@ -450,7 +496,10 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> RemoveInactiveDevices()
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var currentDeviceToken = Request.Cookies["DeviceToken"];
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
+            var currentDeviceToken = Request.Cookies["DeviceToken"] ?? string.Empty;
 
             try
             {
@@ -462,7 +511,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ToSafeProfileError(ex, userId, "Unable to remove inactive devices. Please try again.");
             }
             return RedirectToAction("ManageDevices");
         }
@@ -479,7 +528,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (userId == null)
-                return RedirectToPage("/Account/Login");
+                return Challenge();
 
             var (orders, totalCount) = await _profileService.GetUserOrdersAsync(userId, page, pageSize);
 
@@ -498,7 +547,10 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> CancelOrder(int id)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
+            var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown";
 
             try
             {
@@ -506,18 +558,39 @@ namespace LushThreads.Web.Areas.Customer.Controllers
 
                 // Send cancellation email (optional, service doesn't send email)
                 var user = await _userManager.FindByIdAsync(userId);
-                var orderLink = Url.Action("Orders", "Profile", new { area = "Customer" }, HttpContext.Request.Scheme);
-                var emailBody = _emailTemplateService.GetOrderCancelledEmail(user, id, orderLink);
-                await _emailSender.SendEmailAsync(user.Email, "Your Order Has Been Cancelled", emailBody);
+                if (user != null && !string.IsNullOrEmpty(user.Email))
+                {
+                    var orderLink = _publicBaseUrlResolver.BuildAbsoluteUrl(Request, Url.Action("Orders", "Profile", new { area = "Customer" }));
+                    var emailBody = _emailTemplateService.GetOrderCancelledEmail(user, id, orderLink);
+                    await _emailSender.SendEmailAsync(user.Email, "Your Order Has Been Cancelled", emailBody);
+                }
 
                 TempData["Success"] = $"Order #{id} cancelled successfully";
             }
             catch (Exception ex)
             {
-                TempData["Error"] = ex.Message;
+                TempData["Error"] = ToSafeProfileError(ex, userId, "Unable to cancel order. Please try again.");
             }
 
             return RedirectToAction(nameof(Orders));
+        }
+
+        private string ToSafeProfileError(Exception ex, string userId, string fallbackMessage)
+        {
+            if (ex is OperationCanceledException && HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                _logger.LogInformation("Profile operation for user {UserId} was cancelled by the client.", userId);
+                return "The request was cancelled.";
+            }
+
+            if (SafeBusinessError.IsSafeUserMessage(ex))
+            {
+                _logger.LogWarning(ex, "Profile operation rejected for user {UserId}.", userId);
+                return ex.Message;
+            }
+
+            _logger.LogError(ex, "Unexpected error in ProfileController for user {UserId}.", userId);
+            return fallbackMessage;
         }
 
         #endregion

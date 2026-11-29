@@ -1,0 +1,25 @@
+    /* Main Category Styling */
+    .main-category {
+        background-color: #f8fafc;
+        border-left: 4px solid #3b82f6;
+    }
+
+    .subcategory {
+        background-color: white;
+        border-left: 4px solid #e2e8f0;
+    }
+
+    .expand-collapse-btn {
+        transition: transform 0.2s ease;
+        width: 20px;
+        text-align: center;
+        cursor: pointer;
+    }
+
+        .expand-collapse-btn.expanded {
+            transform: rotate(90deg);
+        }
+
+    .subcategory.hidden {
+        display: none;
+    }

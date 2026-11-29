@@ -14,6 +14,6 @@ namespace LushThreads.Application.Interfaces
         /// <param name="userId">The user ID.</param>
         /// <param name="deviceToken">The device token.</param>
         /// <returns>The user device if found, otherwise null.</returns>
-        Task<UserDevice?> GetByUserAndTokenAsync(string userId, string deviceToken);
+        Task<UserDevice?> GetByUserAndTokenAsync(string userId, string? deviceToken);
     }
 }

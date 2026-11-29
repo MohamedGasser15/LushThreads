@@ -55,6 +55,12 @@ namespace LushThreads.Application.ServiceInterfaces
         Task CancelOrderAsync(int orderId, string userId, string ipAddress);
 
         /// <summary>
+        /// Retries a failed or pending Stripe refund for an already-cancelled order without altering inventory.
+        /// Returns <c>true</c> when the refund succeeded; <c>false</c> when still pending with Stripe.
+        /// </summary>
+        Task<bool> RetryRefundAsync(int orderId, string userId, string ipAddress);
+
+        /// <summary>
         /// Marks an order as shipped and sends email.
         /// </summary>
         Task ShipOrderAsync(int orderId, string userId, string ipAddress);
@@ -67,7 +73,7 @@ namespace LushThreads.Application.ServiceInterfaces
         /// <summary>
         /// Removes cancelled or refunded orders.
         /// </summary>
-        Task RemoveCanceledOrRefundedOrderAsync(int orderId, string returnUrl);
+        Task RemoveCanceledOrRefundedOrderAsync(int orderId, string? returnUrl);
 
         #endregion
     }

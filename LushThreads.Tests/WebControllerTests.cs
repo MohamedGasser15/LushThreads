@@ -19,8 +19,8 @@ namespace LushThreads.Tests
         public async Task HomeController_About_ReturnsViewWithZeroCartForAnonymous()
         {
             var homeServiceMock = new Mock<IHomeService>();
-            var cartRepoMock = new Mock<IRepository<CartItem>>();
-            var controller = new HomeController(NullLogger<HomeController>.Instance, homeServiceMock.Object, cartRepoMock.Object);
+            var cartServiceMock = new Mock<ICartService>();
+            var controller = new HomeController(NullLogger<HomeController>.Instance, homeServiceMock.Object, cartServiceMock.Object);
             controller.ControllerContext = new ControllerContext
             {
                 HttpContext = new DefaultHttpContext()
@@ -39,8 +39,8 @@ namespace LushThreads.Tests
             homeServiceMock
                 .Setup(s => s.GetShopProductsAsync(null, 1, 18))
                 .ReturnsAsync((new List<ShopProductViewModel>(), 1, 0));
-            var cartRepoMock = new Mock<IRepository<CartItem>>();
-            var controller = new HomeController(NullLogger<HomeController>.Instance, homeServiceMock.Object, cartRepoMock.Object);
+            var cartServiceMock = new Mock<ICartService>();
+            var controller = new HomeController(NullLogger<HomeController>.Instance, homeServiceMock.Object, cartServiceMock.Object);
             controller.ControllerContext = new ControllerContext
             {
                 HttpContext = new DefaultHttpContext()

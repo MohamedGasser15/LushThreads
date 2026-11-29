@@ -1,10 +1,16 @@
 using LushThreads.Application.Configurations;
+using LushThreads.Application.Services;
 using LushThreads.Infrastructure.Configurations;
 using LushThreads.Infrastructure.Data;
 using LushThreads.Web.Configurations;
+using Microsoft.AspNetCore.HttpOverrides;
 using Stripe;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Validate critical security configuration at startup (fails fast outside Development/Testing)
+OtpService.ResolveHmacKey(builder.Configuration, builder.Environment);
+PublicBaseUrlResolver.ValidateConfiguration(builder.Configuration, builder.Environment);
 
 // Add logging (already included by default, but explicit for clarity)
 builder.Services.AddLogging();
@@ -28,6 +34,11 @@ else
     app.UseHsts();
     app.UseResponseCompression();
 }
+
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+});
 
 app.UseHttpsRedirection();
 

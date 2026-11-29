@@ -4,89 +4,46 @@
 
 ## Overview
 
-### Purpose
-Provides Administrators with full user lifecycle controls: listing all accounts with single-query role resolution, editing user details & Identity role assignments, deleting user accounts cleanly (including tracked devices), and toggling 10-day account lockouts (`LockUnlock`).
+### Module Responsibility
+`UserController` (`LushThreads/Areas/Admin/Controllers/UserController.cs`) manages customer and admin user accounts: listing users with their roles, editing user name/role assignments, locking/unlocking accounts, and deleting users.
 
 ### Business Objective
-Control platform access, elevate or demote Admin accounts safely, and lock suspicious or abusive accounts without direct DB intervention.
+Provide user administration capabilities while enforcing strict safeguards on the seeded Demo Admin account (`DemoAccountPolicy`).
 
 ---
 
-## Module Architecture
+## Dependencies & Responsibilities
 
-```
-Presentation           Areas/Admin/Views/User/Index.cshtml (503 lines)
-                       Areas/Admin/Views/User/Edit.cshtml (111 lines)
-Controller             UserController : Controller (150 lines, 5 actions)
-Application            IUserService -> UserService (280 lines)
-                       IAdminActivityService -> AdminActivityService
-Infrastructure         IRoleRepository -> RoleRepository (GetUserRolesMapAsync)
-                       IUserDeviceRepository -> UserDeviceRepository
-                       UserManager<ApplicationUser>, RoleManager<IdentityRole>
-```
-
-### Dependencies (`:17-18`)
-`IUserService`, `UserManager<ApplicationUser>`.
+| Dependency | Responsibility |
+|---|---|
+| `IUserService` | Retrieves users with roles (`RoleRepository.GetUserRolesMapAsync`), updates user profiles/roles, locks/unlocks accounts, deletes users, and logs `AdminActivity` |
+| `UserManager<ApplicationUser>` | Resolves the acting admin user ID for audit attribution |
 
 ---
 
-## Folder Structure
+## Endpoints & Route Surface
 
-```
-Areas/Admin/Controllers/
-└── UserController.cs                       # 150 lines — Index, Edit(GET/POST), Delete, LockUnlock
+**Area:** `[Area("Admin")]` · **Authorization:** `[Authorize(Roles = SD.Admin)]` · **CSRF Protection:** Global `AutoValidateAntiforgeryTokenAttribute` on all `POST` actions.
 
-Areas/Admin/Views/User/
-├── Index.cshtml                            # 503 lines — Users table, role badges, lock/unlock & delete buttons
-└── Edit.cshtml                             # 111 lines — Profile fields + Role dropdown (ApplicationUser.RoleList)
-```
-
----
-
-## Internal Workflows & Runtime Behavior
-
-### Workflow 1: N+1-Free User Listing (`UserService.cs:55-91`)
-
-```mermaid
-flowchart LR
-    A[GET /Admin/User/Index] --> B[UserManager.Users.ToListAsync]
-    B --> C[RoleRepository.GetUserRolesMapAsync<br/>Single SQL Join: UserRoles x Roles]
-    C --> D[Populate user.Role In-Memory]
-    D --> E[Render User/Index.cshtml]
-```
-
-### Workflow 2: Edit Role, Delete & 10-Day Lockout (`UserService.cs:93-270`)
-- **`UpdateUserAsync` (`:117`):** Updates user profile fields, removes previous Identity role if changed, assigns new role matching `[NotMapped] user.RoleId`, logs `AdminActivity`.
-- **`DeleteUserAsync` (`:175`):** Deletes linked `UserDevice` records via `UserDeviceRepository` first, then removes `ApplicationUser`, logs `AdminActivity`.
-- **`LockUnlockUserAsync` (`:222`):** If `LockoutEnd > DateTimeOffset.UtcNow`, unlocks (`DateTime.Now`); otherwise sets `LockoutEnd = DateTimeOffset.UtcNow.AddDays(10)` (10-day suspension) and logs `AdminActivity`.
-
----
-
-## Controllers & Endpoints
-
-**Route:** `/Admin/User/{action}` · **Authorization:** `[Area("Admin")]`, `[Authorize(Roles = SD.Admin)]` (`:11-12`)
-
-| Action | HTTP | Line | Protection | Parameters | Outcome |
-|---|---|---|---|---|---|
-| `Index` | `GET` | `:37` | ✅ `Admin` | — | `Index.cshtml` (`IEnumerable<ApplicationUser>`) |
-| `Edit` | `GET` | `:46` | ✅ `Admin` | `string userId` | `Edit.cshtml` (`ApplicationUser` + `RoleList`) or 404 |
-| `Edit` | `POST` | `:58-60` | ✅ Token | `ApplicationUser user` | Updates user & role → Redirect `Index` |
-| `Delete` | `POST` | `:88-90` | ✅ Token | `string userId` | Deletes user + devices → Redirect `Index` |
-| `LockUnlock` | `GET` | `:117` | ❌ GET mutation | `string userId` | Toggles 10-day lockout → Redirect `Index` |
-
----
-
-## Security Analysis & Hidden Behaviors
-
-| Control / Issue | Status | Location | Details |
+| Action | HTTP | Parameters | Purpose |
 |---|---|---|---|
-| Admin Role Guard | ✅ Enforced | `UserController.cs:11-12` | `[Authorize(Roles = SD.Admin)]` |
-| Anti-Forgery on Edit & Delete | ✅ Enforced | `UserController.cs:59,89` | `Edit` & `Delete` POSTs enforce `[ValidateAntiForgeryToken]` |
-| **GET-Based `LockUnlock`** | ⚠️ CSRF Risk | `UserController.cs:117` | Account lockout toggle executes over HTTP `GET` without `[HttpPost] [ValidateAntiForgeryToken]` |
-| N+1 Eliminated | ✅ Verified | `RoleRepository.cs:60` | Single-query dictionary map avoids per-user `GetRolesAsync` DB roundtrips |
+| `Index` | `GET` | — | Lists all users and their assigned roles |
+| `Edit` | `GET` | `string userId` | Renders `EditUserViewModel` (`Name`, `Email`, `RoleId`, `RoleList`) |
+| `Edit` | `POST` | `EditUserViewModel viewModel` | Updates user name and role assignment |
+| `Delete` | `POST` | `string userId` | Deletes a user account (subject to `DemoAccountPolicy`) |
+| `LockUnlock` | `POST` | `string userId` | Toggles `LockoutEnd` on a user account (subject to `DemoAccountPolicy`) |
 
 ---
 
-## Change Log
+## Business Rules, Security & Design Decisions
 
-**Current functionality (verified):** Covered by `UserServiceTests.cs` (2 tests: `GetAllUsersAsync`, `LockUnlockUserAsync`) and `InfrastructureTests.cs` (`RoleRepository_GetUserRolesMapAsync_ReturnsExpectedRoles`).
+- **Demo Admin Protection (`DemoAccountPolicy`):** The seeded demo admin account (`admin@lushthreads.com` / `SD.DemoAdminEmail`) is protected against deletion, locking, or role/privilege tampering.
+- **N+1 Query Elimination:** `UserService.GetAllUsersAsync` uses `IRoleRepository.GetUserRolesMapAsync` to fetch user-role mappings in bulk rather than querying `UserManager.GetRolesAsync` per user in a loop.
+- **POST-Only Mutations:** `Delete` and `LockUnlock` require `[HttpPost]` with global anti-forgery validation.
+
+---
+
+## Database Interactions & Related Tests
+
+- **Database Tables:** `AspNetUsers`, `AspNetRoles`, `AspNetUserRoles`, `AdminActivities`.
+- **Related Tests:** `LushThreads.Tests/Services/UserServiceTests.cs` and `LushThreads.Tests/Integration/SecurityRegressionTests.cs`.

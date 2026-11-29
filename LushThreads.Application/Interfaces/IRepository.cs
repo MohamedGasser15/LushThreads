@@ -13,13 +13,15 @@ namespace LushThreads.Application.Interfaces
             int? take = null,
             CancellationToken cancellationToken = default);
 
-        Task<T> GetAsync(
+        Task<T?> GetAsync(
             Expression<Func<T, bool>> filter,
             string? includeProperties = null,
             bool isTracking = false,
             CancellationToken cancellationToken = default);
 
         Task<bool> AnyAsync(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken = default);
+
+        Task<int> CountAsync(Expression<Func<T, bool>>? filter = null, CancellationToken cancellationToken = default);
 
         Task CreateAsync(T entity, CancellationToken cancellationToken = default);
 
