@@ -8,8 +8,8 @@ namespace LushThreads.Application.ViewModels.UserAnalytics
 {
     public class UserGrowthViewModel
     {
-        public List<string> Labels { get; set; }
-        public List<int> NewUsers { get; set; }
-        public List<int> TotalUsers { get; set; }
+        public List<string> Labels { get; set; } = new();
+        public List<int> NewUsers { get; set; } = new();
+        public List<int> TotalUsers { get; set; } = new();
     }
 }

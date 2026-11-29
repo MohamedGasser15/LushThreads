@@ -12,8 +12,8 @@ namespace LushThreads.Application.ViewModels.Auth
         [Required]
         [StringLength(6, MinimumLength = 6, ErrorMessage = "Code must be 6 digits")]
         [RegularExpression(@"^\d+$", ErrorMessage = "Only numbers are allowed")]
-        public string Code { get; set; }
+        public string Code { get; set; } = string.Empty;
 
-        public string Email { get; set; }
+        public string Email { get; set; } = string.Empty;
     }
 }

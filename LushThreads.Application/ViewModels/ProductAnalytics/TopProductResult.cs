@@ -8,7 +8,7 @@ namespace LushThreads.Application.ViewModels.ProductAnalytics
 {
     public class TopProductResult
     {
-        public string ProductName { get; set; }
+        public string ProductName { get; set; } = string.Empty;
         public int SalesCount { get; set; }
         public decimal Revenue { get; set; }
     }

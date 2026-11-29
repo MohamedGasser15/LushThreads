@@ -59,17 +59,17 @@ namespace LushThreads.Application.ServiceInterfaces
         /// <summary>
         /// Gets products by main category.
         /// </summary>
-        Task<(string CategoryName, List<Product> Products)> GetProductsByCategoryAsync(string categoryUrl);
+        Task<(string? CategoryName, List<Product>? Products)> GetProductsByCategoryAsync(string categoryUrl);
 
         /// <summary>
         /// Gets products by child category.
         /// </summary>
-        Task<(string CategoryName, List<Product> Products)> GetProductsByChildCategoryAsync(string categoryUrl);
+        Task<(string? CategoryName, List<Product>? Products)> GetProductsByChildCategoryAsync(string categoryUrl);
 
         /// <summary>
         /// Gets products by brand.
         /// </summary>
-        Task<(string BrandName, List<Product> Products)> GetProductsByBrandAsync(string brandUrl);
+        Task<(string? BrandName, List<Product>? Products)> GetProductsByBrandAsync(string brandUrl);
 
         #endregion
 

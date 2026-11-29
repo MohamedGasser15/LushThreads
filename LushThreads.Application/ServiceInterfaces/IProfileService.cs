@@ -19,7 +19,7 @@ namespace LushThreads.Application.ServiceInterfaces
         /// <summary>
         /// Gets the profile view model for the specified user.
         /// </summary>
-        Task<ProfileViewModel> GetProfileAsync(string userId);
+        Task<ProfileViewModel?> GetProfileAsync(string userId);
 
         /// <summary>
         /// Updates the user's name.
@@ -58,17 +58,17 @@ namespace LushThreads.Application.ServiceInterfaces
         /// <summary>
         /// Gets the security view model for the specified user.
         /// </summary>
-        Task<ProfileViewModel> GetSecurityViewModelAsync(string userId);
+        Task<ProfileViewModel?> GetSecurityViewModelAsync(string userId);
 
         /// <summary>
         /// Generates and sends email verification code.
         /// </summary>
-        Task<string> GenerateEmailVerificationCodeAsync(string userId);
+        Task GenerateEmailVerificationCodeAsync(string userId);
 
         /// <summary>
-        /// Verifies email confirmation code.
+        /// Verifies email confirmation code using database-backed OTP.
         /// </summary>
-        Task<bool> VerifyEmailCodeAsync(string userId, string code, string storedCode);
+        Task<bool> VerifyEmailCodeAsync(string userId, string code);
 
         /// <summary>
         /// Changes user password and logs activity.
@@ -78,12 +78,12 @@ namespace LushThreads.Application.ServiceInterfaces
         /// <summary>
         /// Initiates 2FA setup by sending verification code.
         /// </summary>
-        Task<string> Initiate2FASetupAsync(string userId);
+        Task Initiate2FASetupAsync(string userId);
 
         /// <summary>
         /// Verifies 2FA code and enables two-factor authentication.
         /// </summary>
-        Task<bool> VerifyAndEnable2FAAsync(string userId, string code, string storedCode, DateTime expiry);
+        Task<bool> VerifyAndEnable2FAAsync(string userId, string code);
 
         /// <summary>
         /// Disables two-factor authentication.

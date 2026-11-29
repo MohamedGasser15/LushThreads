@@ -8,9 +8,9 @@ namespace LushThreads.Application.ViewModels.ProductAnalytics
 {
     public class TopProductsData
     {
-        public List<string> ProductNames { get; set; }
-        public List<int> SalesCounts { get; set; }
-        public List<decimal> RevenueGenerated { get; set; }
+        public List<string> ProductNames { get; set; } = new();
+        public List<int> SalesCounts { get; set; } = new();
+        public List<decimal> RevenueGenerated { get; set; } = new();
         public int TotalSales { get; set; }
     }
 }

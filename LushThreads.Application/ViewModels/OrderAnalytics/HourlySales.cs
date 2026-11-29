@@ -9,7 +9,7 @@ namespace LushThreads.Application.ViewModels.OrderAnalytics
     public class HourlySales
     {
         public int Hour { get; set; }
-        public double Revenue { get; set; }
+        public decimal Revenue { get; set; }
         public int OrderCount { get; set; }
     }
 }

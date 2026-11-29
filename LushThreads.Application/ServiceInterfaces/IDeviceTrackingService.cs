@@ -1,9 +1,5 @@
-﻿using LushThreads.Domain.Entites;
-using Microsoft.AspNetCore.Http;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+﻿using LushThreads.Application.ViewModels.Common;
+using LushThreads.Domain.Entites;
 using System.Threading.Tasks;
 
 namespace LushThreads.Application.ServiceInterfaces
@@ -17,15 +13,14 @@ namespace LushThreads.Application.ServiceInterfaces
         /// Tracks user device information and logs security activity.
         /// </summary>
         /// <param name="user">The application user.</param>
-        /// <param name="httpContext">The HTTP context to extract request data.</param>
-        /// <param name="deviceToken">Optional device token from cookie.</param>
+        /// <param name="clientInfo">Client IP, user-agent, and optional device token extracted by the Presentation layer.</param>
         /// <returns>Returns the new or updated device token.</returns>
-        Task<string> TrackUserDeviceAsync(ApplicationUser user, HttpContext httpContext, string? deviceToken);
+        Task<string> TrackUserDeviceAsync(ApplicationUser user, ClientRequestInfo clientInfo);
 
         /// <summary>
-        /// Gets the client IP address from the HTTP context.
+        /// Normalizes a client IP address string.
         /// </summary>
-        string GetClientIpAddress(HttpContext httpContext);
+        string NormalizeIpAddress(string? rawIpAddress);
     }
 
 }

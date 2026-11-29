@@ -8,8 +8,8 @@ namespace LushThreads.Application.ViewModels.OrderAnalytics
 {
     public class CategorySalesItem
     {
-        public string CategoryName { get; set; }
+        public string CategoryName { get; set; } = string.Empty;
         public int OrderCount { get; set; }
-        public double Revenue { get; set; }
+        public decimal Revenue { get; set; }
     }
 }

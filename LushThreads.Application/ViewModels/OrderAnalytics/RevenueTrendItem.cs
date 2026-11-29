@@ -9,11 +9,11 @@ namespace LushThreads.Application.ViewModels.OrderAnalytics
     public class RevenueTrendItem
     {
         public DateTime Period { get; set; }
-        public string Label { get; set; }
-        public double Revenue { get; set; }
-        public double Subtotal { get; set; }
-        public double ShippingFees { get; set; }
-        public double Taxes { get; set; }
+        public string Label { get; set; } = string.Empty;
+        public decimal Revenue { get; set; }
+        public decimal Subtotal { get; set; }
+        public decimal ShippingFees { get; set; }
+        public decimal Taxes { get; set; }
         public int OrderCount { get; set; }
     }
 }

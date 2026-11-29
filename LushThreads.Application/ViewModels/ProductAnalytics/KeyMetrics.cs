@@ -9,7 +9,7 @@ namespace LushThreads.Application.ViewModels.ProductAnalytics
     public class KeyMetrics
     {
         public int TotalProducts { get; set; }
-        public string TopSellingProduct { get; set; }
+        public string TopSellingProduct { get; set; } = string.Empty;
         public int TopProductSales { get; set; }
         public decimal InventoryValue { get; set; }
         public decimal InventoryChange { get; set; }

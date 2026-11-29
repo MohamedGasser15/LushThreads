@@ -8,8 +8,8 @@ namespace LushThreads.Application.ViewModels.UserAnalytics
 {
     public class UserRolesDistributionViewModel
     {
-        public List<string> RoleNames { get; set; }
-        public List<int> Counts { get; set; }
-        public List<string> Colors { get; set; }
+        public List<string> RoleNames { get; set; } = new();
+        public List<int> Counts { get; set; } = new();
+        public List<string> Colors { get; set; } = new();
     }
 }

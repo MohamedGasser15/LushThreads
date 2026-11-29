@@ -6,6 +6,6 @@ namespace LushThreads.Application.ViewModels.Auth
     {
         [Required]
         [EmailAddress]
-        public string Email { get; set; }
+        public string Email { get; set; } = string.Empty;
     }
 }

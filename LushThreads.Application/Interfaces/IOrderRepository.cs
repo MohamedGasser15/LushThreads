@@ -39,6 +39,30 @@ namespace LushThreads.Application.Interfaces
         /// </summary>
         Task UpdateStockForOrderDetailsAsync(IEnumerable<OrderDetail> orderDetails, bool increase);
 
+        /// <summary>
+        /// Atomically transitions an order from <paramref name="expectedOrderStatus"/> to <paramref name="newOrderStatus"/>.
+        /// </summary>
+        Task<bool> TryTransitionOrderStatusAsync(
+            int orderId,
+            string expectedOrderStatus,
+            string newOrderStatus,
+            string? newPaymentStatus = null,
+            DateTime? paymentDate = null,
+            DateTime? shippingDate = null,
+            string? sessionId = null,
+            string? paymentIntentId = null,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Atomically transitions an order's payment status from <paramref name="expectedPaymentStatus"/> to <paramref name="newPaymentStatus"/>.
+        /// </summary>
+        Task<bool> TryTransitionPaymentStatusAsync(
+            int orderId,
+            string expectedPaymentStatus,
+            string newPaymentStatus,
+            string? newOrderStatus = null,
+            CancellationToken cancellationToken = default);
+
         #region Analytics Methods
 
         /// <summary>
