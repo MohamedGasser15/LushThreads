@@ -219,6 +219,7 @@
 </div>
 
 <!-- Delete Confirmation Modal Script -->
+@Html.AntiForgeryToken()
 <script>
     function confirmDelete(id, name) {
         const modal = document.createElement('div');
@@ -234,7 +235,7 @@
                     <h3 class="text-base sm:text-lg leading-6 font-medium text-gray-900">Delete Brand</h3>
                     <div class="mt-1 sm:mt-2">
                         <p class="text-xs sm:text-sm text-gray-500">
-                            Are you sure you want to delete <span class="font-semibold">${name}</span>? This action cannot be undone.
+                            Are you sure you want to delete <span id="deleteTargetName" class="font-semibold"></span>? This action cannot be undone.
                         </p>
                     </div>
                 </div>
@@ -248,6 +249,7 @@
                 </div>
             </div>
         `;
+        modal.querySelector('#deleteTargetName').textContent = name;
 
         document.body.appendChild(modal);
 
@@ -260,8 +262,19 @@
             modal.classList.add('opacity-0');
             modal.querySelector('div').classList.add('scale-95');
             setTimeout(() => {
-                window.location.href = `/Admin/Brand/Delete/${id}`;
-                document.body.removeChild(modal);
+                const form = document.createElement('form');
+                form.method = 'post';
+                form.action = `/Admin/Brand/Delete/${encodeURIComponent(id)}`;
+                const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+                if (token) {
+                    const tokenInput = document.createElement('input');
+                    tokenInput.type = 'hidden';
+                    tokenInput.name = '__RequestVerificationToken';
+                    tokenInput.value = token;
+                    form.appendChild(tokenInput);
+                }
+                document.body.appendChild(form);
+                form.submit();
             }, 200);
         });
 

@@ -1,8 +1,8 @@
 ﻿@functions {
     public string IsActive(string controller, params string[] actions)
     {
-        var currentController = ViewContext.RouteData.Values["controller"].ToString();
-        var currentAction = ViewContext.RouteData.Values["action"].ToString();
+        var currentController = ViewContext.RouteData.Values["controller"]?.ToString();
+        var currentAction = ViewContext.RouteData.Values["action"]?.ToString();
 
         return currentController == controller && actions.Contains(currentAction)
             ? "block py-2 px-4 text-primary bg-gray-100 font-medium"
@@ -23,19 +23,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>My Profile</title>
     <script src="https://kit.fontawesome.com/87ba71bd3b.js" crossorigin="anonymous"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="~/css/tailwind.output.css" asp-append-version="true" />
     <link rel="icon" type="image/png" href="~/img/favicon.png">
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        primary: '#088178',
-                    }
-                }
-            }
-        }
-    </script>
     <style>
         .mobile-menu {
             transform: translateX(-100%);
@@ -52,6 +41,10 @@
         }
 
         @@media (min-width: 1024px) {
+            .mobile-menu {
+                transform: none;
+            }
+
             .profile-img {
                 width: 40px;
                 height: 40px;

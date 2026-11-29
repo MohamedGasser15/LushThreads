@@ -2,8 +2,8 @@
 @model Product
 
 @{
-    var showSuccessMessage = TempData["AddToCartSuccess"] != null && (bool)TempData["AddToCartSuccess"];
-    var showErrorMessage = TempData["AddToCartError"] != null && (bool)TempData["AddToCartError"];
+    var showSuccessMessage = TempData["AddToCartSuccess"] is bool addToCartSuccess && addToCartSuccess;
+    var showErrorMessage = TempData["AddToCartError"] is bool addToCartError && addToCartError;
     var errorMessage = TempData["ErrorMessage"]?.ToString() ?? "An error occurred while adding to cart";
 
     // Get available sizes from stock data
@@ -11,12 +11,13 @@
         .Where(s => s.Quantity > 0)
         .Select(s => s.Size)
         .Distinct()
-        .OrderBy(s => s);
+        .OrderBy(s => s)
+        .ToList() ?? new List<string>();
 }
 
 <title>@Model.Product_Name</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.10.0/css/all.min.css">
-<link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.0.3/dist/tailwind.min.css" rel="stylesheet">
+<link rel="stylesheet" href="~/css/tailwind.output.css" asp-append-version="true" />
 
 <style>
     /* Your existing styles remain the same */
@@ -200,15 +201,15 @@
     <div class="flex flex-col lg:flex-row gap-16">
         <!-- Product Image -->
         <div class="w-full lg:w-1/3 lg:ml-6">
-            <img src="@Model.imgUrl" alt="@Model.Product_Name" class="w-full h-auto object-cover rounded-lg shadow-lg">
+            <img src="@Model.imgUrl" alt="@Model.Product_Name" class="w-full h-auto object-cover rounded-lg shadow-lg" onerror="this.onerror=null;this.src='/img/placeholder.svg';">
         </div>
 
         <!-- Product Information -->
         <div class="w-full lg:w-1/2">
-            <h6 class="text-gray-600 mb-2">Home / <span class="custom-color">@Model.Category.Category_Name</span></h6>
+            <h6 class="text-gray-600 mb-2">Home / <span class="custom-color">@(Model.Category?.Category_Name ?? "Catalog")</span></h6>
             <h4 class="text-3xl font-semibold text-gray-900 mb-4 font-bold">@Model.Product_Name</h4>
             <h2 class="text-2xl custom-color mb-4 font-medium">@Model.Product_Price.ToString("C")</h2>
-            <p class="text-lg text-gray-700 mb-6"><strong>Brand:</strong> @Model.Brand.Brand_Name</p>
+            <p class="text-lg text-gray-700 mb-6"><strong>Brand:</strong> @(Model.Brand?.Brand_Name ?? "LushThreads")</p>
 
             <h4 class="text-xl font-semibold mb-2">Product Details</h4>
             <p class="text-gray-700 mb-6">@Model.Product_Description</p>
@@ -240,7 +241,7 @@
                 <!-- Quantity -->
                 <div class="mb-4 sm:mb-0">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Quantity</label>
-                    <input type="number" name="quantity" value="1" min="1" max="@(availableSizes.Any() ? Model.Stocks.First(s => s.Size == availableSizes.First()).Quantity : 0)"
+                    <input type="number" name="quantity" value="1" min="1" max="@(availableSizes.Any() && Model.Stocks != null ? Model.Stocks.First(s => s.Size == availableSizes.First()).Quantity : 0)"
                            class="quantity-input border border-gray-300 rounded-md p-2 w-20 text-center focus:border-custom-color focus:ring-1 focus:ring-custom-color">
                 </div>
 

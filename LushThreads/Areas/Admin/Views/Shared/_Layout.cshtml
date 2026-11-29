@@ -1,8 +1,8 @@
 ﻿@functions {
     public string IsActive(string controller, params string[] actions)
     {
-        var currentController = ViewContext.RouteData.Values["controller"].ToString();
-        var currentAction = ViewContext.RouteData.Values["action"].ToString();
+        var currentController = ViewContext.RouteData.Values["controller"]?.ToString();
+        var currentAction = ViewContext.RouteData.Values["action"]?.ToString();
 
         return currentController == controller && actions.Contains(currentAction)
             ? "block py-2 px-4 text-primary bg-gray-100 font-medium"
@@ -17,19 +17,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <script src="https://cdn.tailwindcss.com"></script>
-     <link rel="icon" type="image/png" href="~/img/favicon.png">
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        primary: '#088178',
-                    }
-                }
-            }
-        }
-    </script>
+    <link rel="stylesheet" href="~/css/tailwind.output.css" asp-append-version="true" />
+    <link rel="icon" type="image/png" href="~/img/favicon.png">
     <style>
         .toggle {
             -webkit-appearance: none;

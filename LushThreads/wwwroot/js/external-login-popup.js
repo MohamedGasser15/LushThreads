@@ -15,6 +15,16 @@
 
         forms.forEach(function (form) {
             form.addEventListener('submit', function (e) {
+                var rememberMeCheckbox = document.getElementById('rememberMe');
+                var rememberMeInput = form.querySelector('input[name="rememberMe"]');
+                if (!rememberMeInput) {
+                    rememberMeInput = document.createElement('input');
+                    rememberMeInput.type = 'hidden';
+                    rememberMeInput.name = 'rememberMe';
+                    form.appendChild(rememberMeInput);
+                }
+                rememberMeInput.value = (rememberMeCheckbox && rememberMeCheckbox.checked) ? 'true' : 'false';
+
                 var width = 500;
                 var height = 640;
                 var left = Math.max(0, (window.screen.width - width) / 2);
