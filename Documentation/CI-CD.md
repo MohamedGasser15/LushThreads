@@ -43,13 +43,13 @@ The `deploy-production` job protects live MonsterASP state using:
 - **`-enableRule:AppOffline` (`EnableMsDeployAppOffline=true`):** Places `App_Offline.htm` during file sync to cleanly stop IIS and avoid DLL file locks, then removes it to trigger a clean application restart.
 - **`-skip:objectName=filePath,absolutePath=".*appsettings(\.Production)?\.json"`:** Prevents the sanitized `appsettings.json` in the artifact from overwriting any server-side configuration or secrets.
 - **`-skip:objectName=dirPath,absolutePath=".*wwwroot\\img\\products"`:** Defense-in-depth skip rule protecting uploaded product images.
-- **Database Safety Gate:** `build-and-test` inspects `LushThreads.Infrastructure/Migrations/` changes in `push` events to `master`. If new EF Core migration files are detected, `deploy-production` automatically **blocks** deployment unless triggered manually via `workflow_dispatch` with `confirm_migrations_applied=true` after the DBA/owner has applied the reviewed idempotent SQL script manually. CI jobs never receive production database credentials.
+- **Database Safety Gate (Persistent & Fail-Closed):** `build-and-test` resolves the latest migration ID in `LushThreads.Infrastructure/Migrations/` (`latest_migration`). `deploy-production` compares `latest_migration` against the GitHub Repository/Environment Variable `PRODUCTION_APPLIED_MIGRATION`. If `PRODUCTION_APPLIED_MIGRATION` is unset or does not match `latest_migration` (and `workflow_dispatch` `confirm_migrations_applied` is not `true`), deployment is **blocked** across all subsequent pushes until the DBA/owner applies the reviewed idempotent SQL script manually and updates `PRODUCTION_APPLIED_MIGRATION`. CI jobs never receive production database credentials.
 
 ---
 
-## 5. Required GitHub Secrets
+## 5. Required GitHub Secrets & Variables
 
-Configure these **4** secrets under **GitHub Repository → Settings → Environments → `production` → Environment secrets** (or Repository secrets):
+Configure these **4** secrets and **1** variable under **GitHub Repository → Settings → Environments → `production`** (or Repository Settings → Secrets and variables → Actions):
 
 | Secret Name | Purpose | Where to Obtain |
 |---|---|---|

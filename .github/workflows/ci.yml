@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_migrations_applied:
-        description: 'Confirm any new EF Core migrations in this release are already applied to production'
+        description: 'Confirm latest EF Core migration is already applied to production'
         required: false
         type: boolean
         default: false
@@ -30,39 +30,35 @@ jobs:
     permissions:
       contents: read
     outputs:
-      has_migrations: ${{ steps.migration-check.outputs.has_migrations }}
+      latest_migration: ${{ steps.migration-check.outputs.latest_migration }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
 
-      - name: Detect new EF Core migrations in release
+      - name: Resolve latest EF Core migration in repository
         id: migration-check
         shell: pwsh
         run: |
-          $hasMigrations = "false"
-          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref }}" -eq "refs/heads/master") {
-            $before = "${{ github.event.before }}"
-            if ($before -and $before -notmatch "^0+$") {
-              $changed = git diff --name-only "$before" "${{ github.sha }}"
-              if ($changed | Where-Object { $_ -match "^LushThreads\.Infrastructure/Migrations/" }) {
-                $hasMigrations = "true"
-              }
-            }
+          $latestMigration = Get-ChildItem -Path "LushThreads.Infrastructure/Migrations" -Filter "*.cs" |
+            Where-Object { ($_.Name -notlike "*ModelSnapshot.cs") -and ($_.Name -notlike "*.Designer.cs") } |
+            Sort-Object Name |
+            Select-Object -ExpandProperty BaseName -Last 1
+          if ([string]::IsNullOrWhiteSpace($latestMigration)) {
+            throw "Could not determine latest EF Core migration in LushThreads.Infrastructure/Migrations."
           }
-          "has_migrations=$hasMigrations" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "Detected new EF Core migrations in push range: $hasMigrations"
+          "latest_migration=$latestMigration" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Latest EF Core migration in repository: $latestMigration"
 
       - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
@@ -70,7 +66,7 @@ jobs:
             ${{ runner.os }}-nuget-
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -85,7 +81,10 @@ jobs:
         shell: pwsh
         run: |
           npm run build:css
-          if (-not (Test-Path "wwwroot/css/tailwind.output.css") -or (Get-Item "wwwroot/css/tailwind.output.css").Length -eq 0) {
+          if ($LASTEXITCODE -ne 0) {
+            throw "Tailwind CSS build failed with exit code $LASTEXITCODE."
+          }
+          if ((-not (Test-Path "wwwroot/css/tailwind.output.css")) -or ((Get-Item "wwwroot/css/tailwind.output.css").Length -eq 0)) {
             throw "Compiled Tailwind CSS output is missing or empty."
           }
 
@@ -114,6 +113,9 @@ jobs:
         run: |
           $scanOutput = dotnet list LushThreads.sln package --vulnerable --include-transitive | Out-String
           Write-Host $scanOutput
+          if ($LASTEXITCODE -ne 0) {
+            throw "NuGet vulnerability scan failed with exit code $LASTEXITCODE."
+          }
           if ($scanOutput -match "has the following vulnerable packages") {
             throw "Vulnerable NuGet packages detected. Review the scan output above."
           }
@@ -127,13 +129,21 @@ jobs:
           ASPNETCORE_ENVIRONMENT: Development
         run: |
           dotnet tool install --global dotnet-ef --version 10.0.*
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to install dotnet-ef."
+          }
           dotnet ef migrations has-pending-model-changes --project LushThreads.Infrastructure --startup-project LushThreads --configuration Release --no-build
+          if ($LASTEXITCODE -ne 0) {
+            throw "EF Core pending model changes check failed."
+          }
 
       - name: Start and verify SQL Server LocalDB
         shell: pwsh
         run: |
           sqllocaldb start MSSQLLocalDB
+          if ($LASTEXITCODE -ne 0) { throw "Failed to start MSSQLLocalDB." }
           sqllocaldb info MSSQLLocalDB
+          if ($LASTEXITCODE -ne 0) { throw "Failed to inspect MSSQLLocalDB." }
 
       - name: Run automated test suite (Unit + SQL Server LocalDB Integration)
         shell: pwsh
@@ -142,7 +152,7 @@ jobs:
         run: dotnet test LushThreads.sln --configuration Release --no-build --logger "trx;LogFileName=test-results.trx" --results-directory TestResults --verbosity normal
 
       - name: Upload test results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-results
@@ -160,17 +170,17 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
@@ -178,7 +188,7 @@ jobs:
             ${{ runner.os }}-nuget-
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -202,10 +212,10 @@ jobs:
           Remove-Item -Path "./publish/*.pubxml*" -Recurse -Force -ErrorAction SilentlyContinue
 
           # Ensure no node_modules or test databases exist in publish output
-          if (Test-Path "./publish/wwwroot/node_modules" -or Test-Path "./publish/node_modules") {
+          if ((Test-Path "./publish/wwwroot/node_modules") -or (Test-Path "./publish/node_modules")) {
             throw "node_modules must not be included in publish output."
           }
-          if (Get-ChildItem -Path "./publish" -Filter "*.mdf" -Recurse) {
+          if ((Get-ChildItem -Path "./publish" -Filter "*.mdf" -Recurse).Count -gt 0) {
             throw "Database files must not be included in publish output."
           }
 
@@ -240,7 +250,7 @@ jobs:
           Write-Host "Release publish artifact verified successfully."
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lushthreads-release
           path: ./publish
@@ -265,19 +275,27 @@ jobs:
       url: https://lushthreads.runasp.net/
 
     steps:
-      - name: Enforce database migration safety gate
+      - name: Enforce persistent fail-closed migration safety gate
         shell: pwsh
         run: |
-          $hasMigrations = "${{ needs.build-and-test.outputs.has_migrations }}"
+          $latestMigration = "${{ needs.build-and-test.outputs.latest_migration }}"
+          $appliedMigration = "${{ vars.PRODUCTION_APPLIED_MIGRATION }}"
           $confirmed = "${{ inputs.confirm_migrations_applied }}"
-          if ($hasMigrations -eq "true" -and $confirmed -ne "true") {
-            Write-Host "::error::New EF Core migration files were detected in LushThreads.Infrastructure/Migrations/. Automatic production deployment is blocked to prevent schema mismatch. Back up the MonsterASP SQL Server database, apply the reviewed idempotent SQL migration script manually, and then re-run deployment via workflow_dispatch with confirm_migrations_applied=true."
+
+          if ([string]::IsNullOrWhiteSpace($latestMigration)) {
+            Write-Host "::error::Latest repository migration ID was not resolved. Blocking deployment (fail-closed)."
             exit 1
           }
-          Write-Host "Migration safety gate passed (has_migrations=$hasMigrations, confirm_migrations_applied=$confirmed)."
+
+          if (($appliedMigration -ne $latestMigration) -and ($confirmed -ne "true")) {
+            Write-Host "::error::Production migration gate blocked deployment (fail-closed). Latest repo migration: '$latestMigration'. Recorded PRODUCTION_APPLIED_MIGRATION variable: '$appliedMigration'. Back up the MonsterASP database, apply any pending idempotent SQL migration script manually, and update GitHub Variable PRODUCTION_APPLIED_MIGRATION to '$latestMigration' (or re-run via workflow_dispatch with confirm_migrations_applied=true)."
+            exit 1
+          }
+
+          Write-Host "Migration safety gate passed (latest=$latestMigration, applied=$appliedMigration, confirmed=$confirmed)."
 
       - name: Download validated release artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lushthreads-release
           path: ./deploy-package
@@ -297,6 +315,9 @@ jobs:
           if (-not $msdeployPath) {
             Write-Host "msdeploy.exe not pre-installed; installing webdeploy via Chocolatey..."
             choco install webdeploy -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              throw "Chocolatey webdeploy installation failed with exit code $LASTEXITCODE."
+            }
             $msdeployPath = $msdeployCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           }
 
