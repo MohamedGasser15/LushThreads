@@ -1,0 +1,13 @@
+{
+  "name": "lushthreads-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Frontend build tooling for LushThreads ASP.NET Core MVC",
+  "scripts": {
+    "build:css": "tailwindcss -i ./wwwroot/css/tailwind.input.css -o ./wwwroot/css/tailwind.output.css --minify",
+    "watch:css": "tailwindcss -i ./wwwroot/css/tailwind.input.css -o ./wwwroot/css/tailwind.output.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}
