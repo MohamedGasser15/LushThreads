@@ -81,13 +81,13 @@ namespace LushThreads.Seeder.Data
 
                     var itemCount = rng.Next(1, 5);
                     var details = new List<OrderDetail>(itemCount);
-                    double subtotal = 0;
+                    decimal subtotal = 0m;
 
                     for (int j = 0; j < itemCount; j++)
                     {
                         var prod = products[rng.Next(products.Count)];
                         var qty = rng.Next(1, 4);
-                        var unitPrice = (double)prod.Product_Price;
+                        var unitPrice = prod.Product_Price;
                         subtotal += unitPrice * qty;
 
                         details.Add(new OrderDetail
@@ -100,8 +100,8 @@ namespace LushThreads.Seeder.Data
                     }
 
                     subtotal = Math.Round(subtotal, 2);
-                    var shippingFee = subtotal >= 150 ? 0.0 : 12.0;
-                    var tax = Math.Round(subtotal * 0.08, 2);
+                    var shippingFee = subtotal >= 150m ? 0.0m : 12.0m;
+                    var tax = Math.Round(subtotal * 0.08m, 2);
                     var total = Math.Round(subtotal + shippingFee + tax, 2);
 
                     var isShipped = status == SD.StatusShipped || status == SD.StatusDelivered;
