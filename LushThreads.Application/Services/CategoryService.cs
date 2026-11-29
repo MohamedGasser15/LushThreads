@@ -50,7 +50,7 @@ namespace LushThreads.Application.Services
         {
             _logger.LogDebug("Retrieving all categories from repository.");
             var categories = await _categoryRepository.GetAllAsync();
-            _logger.LogDebug("Retrieved {Count} categories.", categories?.Count() ?? 0);
+            _logger.LogDebug("Retrieved {Count} categories.", categories.Count);
             return categories;
         }
 

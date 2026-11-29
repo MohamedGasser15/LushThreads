@@ -272,41 +272,58 @@ namespace LushThreads.Application.Services
 
             foreach (var group in hourGroups)
             {
-                model.Revenue[group.Hour] = (decimal)group.Revenue;
-                model.OrderCounts[group.Hour] = group.OrderCount;
+                if (group.Hour >= 0 && group.Hour < 24)
+                {
+                    model.Revenue[group.Hour] = (decimal)group.Revenue;
+                    model.OrderCounts[group.Hour] = group.OrderCount;
+                }
             }
 
             return model;
         }
 
         /// <summary>
-        /// Builds key metrics data.
+        /// Builds key metrics data, excluding cancelled/refunded/unpaid COD orders from collected revenue.
         /// </summary>
         private async Task<KeyMetricsViewModel> GetKeyMetrics(DateTime startDate, DateTime endDate, OrderAnalyticsFilter filter)
         {
             var (currentOrders, previousOrders) = await _orderRepository.GetOrdersForMetricsAsync(startDate, endDate, filter);
 
-            var currentRevenue = currentOrders.Sum(o => o.OrderTotal);
-            var previousRevenue = previousOrders.Sum(o => o.OrderTotal);
+            static bool IsCollectedOrder(Domain.Entites.OrderHeader o) =>
+                o.OrderStatus != Domain.Constants.OrderStatuses.Cancelled &&
+                o.OrderStatus != Domain.Constants.OrderStatuses.Refunded &&
+                o.PaymentStatus != Domain.Constants.PaymentStatuses.Refunded &&
+                (o.PaymentStatus == Domain.Constants.PaymentStatuses.Approved ||
+                 (o.OrderStatus == Domain.Constants.OrderStatuses.Delivered &&
+                  o.PaymentStatus == Domain.Constants.PaymentStatuses.DelayedPayment));
+
+            var collectedCurrent = currentOrders.Where(IsCollectedOrder).ToList();
+            var collectedPrevious = previousOrders.Where(IsCollectedOrder).ToList();
+
+            var currentRevenue = collectedCurrent.Sum(o => o.OrderTotal);
+            var previousRevenue = collectedPrevious.Sum(o => o.OrderTotal);
             var revenueChange = previousRevenue > 0
                 ? (currentRevenue - previousRevenue) / previousRevenue
                 : 0;
 
-            var currentOrderCount = currentOrders.Count;
-            var previousOrderCount = previousOrders.Count;
+            var currentOrderCount = currentOrders.Count(o => o.OrderStatus != Domain.Constants.OrderStatuses.Cancelled);
+            var previousOrderCount = previousOrders.Count(o => o.OrderStatus != Domain.Constants.OrderStatuses.Cancelled);
             var orderChangePercentage = previousOrderCount > 0
                 ? (currentOrderCount - previousOrderCount) / (double)previousOrderCount
                 : 0;
 
-            var averageOrderValue = currentOrderCount > 0 ? currentRevenue / currentOrderCount : 0;
-            var previousAOV = previousOrderCount > 0 ? previousRevenue / previousOrderCount : 0;
+            var averageOrderValue = collectedCurrent.Count > 0 ? currentRevenue / collectedCurrent.Count : 0;
+            var previousAOV = collectedPrevious.Count > 0 ? previousRevenue / collectedPrevious.Count : 0;
             var aovChange = previousAOV > 0 ? (averageOrderValue - previousAOV) / previousAOV : 0;
 
             var newCustomers = await _orderRepository.GetNewCustomerCountAsync(startDate, endDate, filter);
 
-            // Refund rate calculation (assuming orders with status "Refunded")
-            var refundedRevenue = currentOrders.Where(o => o.OrderStatus == "Refunded").Sum(o => o.OrderTotal);
-            var refundRate = currentRevenue > 0 ? refundedRevenue / currentRevenue : 0;
+            var refundedRevenue = currentOrders
+                .Where(o => o.OrderStatus == Domain.Constants.OrderStatuses.Refunded ||
+                            o.PaymentStatus == Domain.Constants.PaymentStatuses.Refunded)
+                .Sum(o => o.OrderTotal);
+            var grossRevenue = currentRevenue + refundedRevenue;
+            var refundRate = grossRevenue > 0 ? refundedRevenue / grossRevenue : 0;
 
             return new KeyMetricsViewModel
             {

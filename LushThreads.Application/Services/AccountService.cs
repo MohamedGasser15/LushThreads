@@ -1,17 +1,15 @@
-﻿using LushThreads.Application.ServiceInterfaces;
+﻿using LushThreads.Application.Interfaces;
+using LushThreads.Application.ServiceInterfaces;
+using LushThreads.Application.ViewModels.Auth;
+using LushThreads.Application.ViewModels.Common;
 using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
-using LushThreads.Application.ViewModels.Auth;
-using LushThreads.Application.Interfaces;
-using Microsoft.AspNetCore.Http;
+using LushThreads.Domain.Enums;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Logging;
-using System;
-using System.Linq;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 
 namespace LushThreads.Application.Services
 {
@@ -30,6 +28,7 @@ namespace LushThreads.Application.Services
         private readonly IEmailTemplateService _emailTemplateService;
         private readonly ISecurityActivityRepository _securityActivityRepository;
         private readonly IUserDeviceRepository _userDeviceRepository;
+        private readonly IOtpService _otpService;
         private readonly ILogger<AccountService> _logger;
 
         #endregion
@@ -44,6 +43,7 @@ namespace LushThreads.Application.Services
             IEmailTemplateService emailTemplateService,
             ISecurityActivityRepository securityActivityRepository,
             IUserDeviceRepository userDeviceRepository,
+            IOtpService otpService,
             ILogger<AccountService> logger)
         {
             _userManager = userManager;
@@ -53,6 +53,7 @@ namespace LushThreads.Application.Services
             _emailTemplateService = emailTemplateService;
             _securityActivityRepository = securityActivityRepository;
             _userDeviceRepository = userDeviceRepository;
+            _otpService = otpService;
             _logger = logger;
         }
 
@@ -60,33 +61,9 @@ namespace LushThreads.Application.Services
 
         #region Private Helpers
 
-        private bool SecureEquals(string a, string b)
+        private static string GetDeviceName(string? userAgent)
         {
-            if (a == null || b == null || a.Length != b.Length)
-                return false;
-
-            var result = 0;
-            for (int i = 0; i < a.Length; i++)
-            {
-                result |= a[i] ^ b[i];
-            }
-            return result == 0;
-        }
-
-        private string GenerateRandomCode() => new Random().Next(100000, 999999).ToString();
-
-        private string GetClientIpAddress(HttpContext httpContext) =>
-            httpContext.Connection.RemoteIpAddress?.ToString();
-
-        private string GetDeviceName() => System.Net.Dns.GetHostName();
-
-        private async Task<bool> AddOrUpdateClaimAsync(ApplicationUser user, string claimType, string claimValue)
-        {
-            var claims = await _userManager.GetClaimsAsync(user);
-            var existingClaim = claims.FirstOrDefault(c => c.Type == claimType);
-            if (existingClaim != null)
-                await _userManager.RemoveClaimAsync(user, existingClaim);
-            return (await _userManager.AddClaimAsync(user, new Claim(claimType, claimValue))).Succeeded;
+            return string.IsNullOrWhiteSpace(userAgent) ? "Unknown Device" : userAgent[..Math.Min(userAgent.Length, 120)];
         }
 
         #endregion
@@ -99,81 +76,84 @@ namespace LushThreads.Application.Services
 
             var user = await _userManager.FindByEmailAsync(email);
             if (user == null)
-                return (false, "Invalid email or password.", null, false);
+                return (false, "Invalid email or password.", null!, false);
+
+            var isDemoAdmin = SD.IsDemoAdmin(user.Email);
+
+            if (!isDemoAdmin && await _userManager.IsLockedOutAsync(user))
+                return (false, "Your account is locked. Please try again later.", null!, false);
 
             var passwordValid = await _userManager.CheckPasswordAsync(user, password);
             if (!passwordValid)
-                return (false, "Invalid email or password.", null, false);
+            {
+                if (!isDemoAdmin)
+                {
+                    await _userManager.AccessFailedAsync(user);
+                    if (await _userManager.IsLockedOutAsync(user))
+                        return (false, "Your account is locked due to multiple failed attempts. Please try again later.", null!, false);
+                }
+                return (false, "Invalid email or password.", null!, false);
+            }
+
+            if (!isDemoAdmin)
+            {
+                await _userManager.ResetAccessFailedCountAsync(user);
+            }
 
             var requiresTwoFactor = await _userManager.GetTwoFactorEnabledAsync(user);
-            return (true, null, user, requiresTwoFactor);
+            return (true, string.Empty, user, requiresTwoFactor);
         }
 
-        public async Task<string> InitiateTwoFactorLoginAsync(ApplicationUser user, bool rememberMe)
+        public async Task<(bool success, string? errorMessage)> InitiateTwoFactorLoginAsync(ApplicationUser user, string verificationLink)
         {
             _logger.LogInformation("Initiating 2FA login for user {UserId}", user.Id);
 
-            var code = GenerateRandomCode();
-            var verificationLink = Generate2FALink(user, code); // ����� ��� URL� ����� ������� �� ��� Controller
+            var otpResult = await _otpService.GenerateOtpAsync(user.Id, OtpPurpose.TwoFactorAuthentication, user.Email);
+            if (!otpResult.Success || string.IsNullOrEmpty(otpResult.Code))
+                return (false, otpResult.ErrorMessage ?? "Unable to generate 2FA code.");
 
-            // Store code and rememberMe in user claims or session (will be handled by controller with session)
-            await AddOrUpdateClaimAsync(user, "2FA_Code", code);
-            await AddOrUpdateClaimAsync(user, "2FA_RememberMe", rememberMe.ToString());
+            var emailBody = _emailTemplateService.Generate2FACodeEmail(user, otpResult.Code, verificationLink);
+            await _emailSender.SendEmailAsync(user.Email!, "Login Verification Code", emailBody);
 
-            var emailBody = _emailTemplateService.Generate2FACodeEmail(user, code, verificationLink);
-            await _emailSender.SendEmailAsync(user.Email, "Login Verification Code", emailBody);
-
-            return code;
+            return (true, null);
         }
 
-        public async Task<(bool success, string errorMessage)> VerifyTwoFactorCodeAsync(string userId, string code, bool rememberMe, HttpContext httpContext)
+        public async Task<(bool success, string? errorMessage, string? deviceToken)> VerifyTwoFactorCodeAsync(string userId, string code, bool rememberMe, ClientRequestInfo clientInfo)
         {
             _logger.LogInformation("Verifying 2FA code for user {UserId}", userId);
 
             var user = await _userManager.FindByIdAsync(userId);
             if (user == null)
-                return (false, "User not found.");
+                return (false, "User not found.", null);
 
-            var claims = await _userManager.GetClaimsAsync(user);
-            var storedCode = claims.FirstOrDefault(c => c.Type == "2FA_Code")?.Value;
+            var verifyResult = await _otpService.VerifyOtpAsync(user.Id, OtpPurpose.TwoFactorAuthentication, code, user.Email);
+            if (!verifyResult.Success)
+                return (false, verifyResult.ErrorMessage ?? "Invalid or expired verification code.", null);
 
-            if (!SecureEquals(code, storedCode))
-                return (false, "Invalid verification code.");
-
-            // Sign in user
             await _signInManager.SignInAsync(user, rememberMe);
-            await TrackUserDeviceAsync(user, httpContext);
+            var deviceToken = await TrackUserDeviceAsync(user, clientInfo);
 
-            // Clean up claims
-            await _userManager.RemoveClaimAsync(user, claims.First(c => c.Type == "2FA_Code"));
-            var rememberMeClaim = claims.FirstOrDefault(c => c.Type == "2FA_RememberMe");
-            if (rememberMeClaim != null)
-                await _userManager.RemoveClaimAsync(user, rememberMeClaim);
-
-            return (true, null);
+            return (true, null, deviceToken);
         }
 
         #endregion
 
         #region Registration
 
-        public async Task<(bool success, string errorMessage, ApplicationUser user, string verificationCode)> RegisterUserAsync(RegisterViewModel model)
+        public async Task<(bool success, string? errorMessage, ApplicationUser? user, string? verificationCode)> RegisterUserAsync(RegisterViewModel model)
         {
             _logger.LogInformation("Registering new user with email {Email}", model.Email);
 
-            // Validate name
             if (string.IsNullOrWhiteSpace(model.Name) || model.Name.Length < 3)
                 return (false, "Name must be at least 3 characters long.", null, null);
 
             if (!Regex.IsMatch(model.Name, @"^[a-zA-Z\s]+$"))
                 return (false, "Name can only contain letters and spaces.", null, null);
 
-            // Check uniqueness
             var existingUserByEmail = await _userManager.FindByEmailAsync(model.Email);
             if (existingUserByEmail != null)
                 return (false, "This email is already registered.", null, null);
 
-            // Create user
             var user = new ApplicationUser
             {
                 UserName = model.Email,
@@ -185,223 +165,205 @@ namespace LushThreads.Application.Services
             if (!createResult.Succeeded)
                 return (false, string.Join(", ", createResult.Errors.Select(e => e.Description)), null, null);
 
-            // Add to default role
             await _userManager.AddToRoleAsync(user, SD.User);
 
-            // Generate verification code
-            var verificationCode = GenerateRandomCode();
-            await AddOrUpdateClaimAsync(user, "EmailVerificationCode", verificationCode);
+            var otpResult = await _otpService.GenerateOtpAsync(user.Id, OtpPurpose.EmailVerification, user.Email);
+            if (!otpResult.Success || string.IsNullOrEmpty(otpResult.Code))
+                return (false, otpResult.ErrorMessage ?? "Failed to generate verification code.", user, null);
 
-            return (true, null, user, verificationCode);
+            return (true, null, user, otpResult.Code);
         }
 
-        public async Task<(bool success, string errorMessage, ApplicationUser user)> ConfirmEmailAsync(string userId, string code)
+        public async Task<(bool success, string? errorMessage, ApplicationUser? user)> ConfirmEmailAsync(string userId, string code)
         {
             _logger.LogInformation("Confirming email for user {UserId}", userId);
 
             var user = await _userManager.FindByIdAsync(userId);
             if (user == null)
-                return (false, "User not found.", null);
-
-            var claims = await _userManager.GetClaimsAsync(user);
-            var storedCode = claims.FirstOrDefault(c => c.Type == "EmailVerificationCode")?.Value;
-
-            if (storedCode == null || storedCode != code)
                 return (false, "Invalid or expired code.", null);
 
-            // Confirm email
+            var verifyResult = await _otpService.VerifyOtpAsync(user.Id, OtpPurpose.EmailVerification, code, user.Email);
+            if (!verifyResult.Success)
+                return (false, verifyResult.ErrorMessage ?? "Invalid or expired code.", null);
+
             var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
             var result = await _userManager.ConfirmEmailAsync(user, token);
             if (!result.Succeeded)
                 return (false, "Failed to confirm email.", null);
 
-            // Clean up
-            await _userManager.RemoveClaimAsync(user, claims.First(c => c.Type == "EmailVerificationCode"));
-
             return (true, null, user);
         }
 
-        public async Task<(bool success, string errorMessage, string newCode)> ResendEmailVerificationCodeAsync(string email)
+        public async Task<(bool success, string? errorMessage, string? newCode, ApplicationUser? user)> ResendEmailVerificationCodeAsync(string email)
         {
             _logger.LogInformation("Resending email verification code to {Email}", email);
 
             var user = await _userManager.FindByEmailAsync(email);
             if (user == null)
-                return (false, "User not found.", null);
+                return (false, "If the account exists, a verification code has been sent.", null, null);
 
-            // Check cooldown (60 seconds)
-            var claims = await _userManager.GetClaimsAsync(user);
-            var lastRequestClaim = claims.FirstOrDefault(c => c.Type == "LastResendTime");
-            var lastRequestTime = lastRequestClaim != null ? DateTime.Parse(lastRequestClaim.Value) : DateTime.MinValue;
+            var otpResult = await _otpService.GenerateOtpAsync(user.Id, OtpPurpose.EmailVerification, user.Email);
+            if (!otpResult.Success)
+                return (false, otpResult.ErrorMessage, null, user);
 
-            if ((DateTime.UtcNow - lastRequestTime).TotalSeconds < 60)
-                return (false, "Please wait before requesting a new code.", null);
-
-            // Generate new code
-            var newCode = GenerateRandomCode();
-            await AddOrUpdateClaimAsync(user, "EmailVerificationCode", newCode);
-            await AddOrUpdateClaimAsync(user, "LastResendTime", DateTime.UtcNow.ToString());
-
-            return (true, null, newCode);
+            return (true, null, otpResult.Code, user);
         }
 
         #endregion
 
         #region Password Management
 
-        public async Task<(bool success, string errorMessage, string resetCode, string resetToken)> InitiateForgotPasswordAsync(string email, HttpContext httpContext)
+        public async Task<(bool success, string? errorMessage, ApplicationUser? user, string? resetCode)> InitiateForgotPasswordAsync(string email)
         {
             _logger.LogInformation("Initiating forgot password for {Email}", email);
 
+            if (SD.IsDemoAdmin(email))
+                return (false, SD.DemoAdminProtectedMessage, null, null);
+
             var user = await _userManager.FindByEmailAsync(email);
             if (user == null)
-                return (false, "No account found with this email.", null, null);
+            {
+                // Prevent account enumeration: return success without generating/sending OTP
+                return (true, null, null, null);
+            }
 
-            var resetCode = GenerateRandomCode();
-            var resetToken = await _userManager.GeneratePasswordResetTokenAsync(user);
+            var otpResult = await _otpService.GenerateOtpAsync(user.Id, OtpPurpose.PasswordReset, user.Email);
+            if (!otpResult.Success)
+                return (false, otpResult.ErrorMessage, null, null);
 
-            await AddOrUpdateClaimAsync(user, "ResetCode", resetCode);
-
-            var ipAddress = GetClientIpAddress(httpContext);
-            var deviceName = GetDeviceName();
-            var requestTime = DateTime.UtcNow;
-
-            // Generate password reset link (will be built in controller with UrlHelper)
-            var resetLink = string.Empty; // ������ �� ��� Controller
-
-            var emailBody = _emailTemplateService.GenerateForgotPasswordEmail(user, ipAddress, deviceName, requestTime, resetCode, resetLink);
-            await _emailSender.SendEmailAsync(user.Email, "Password Reset Code", emailBody);
-
-            return (true, null, resetCode, resetToken);
+            return (true, null, user, otpResult.Code);
         }
 
-        public async Task<(bool success, string errorMessage, string email)> VerifyResetCodeAsync(string email, string code)
+        public async Task<(bool success, string? errorMessage, string? email, string? resetToken)> VerifyResetCodeAsync(string email, string code)
         {
             _logger.LogDebug("Verifying reset code for {Email}", email);
 
+            if (SD.IsDemoAdmin(email))
+                return (false, SD.DemoAdminProtectedMessage, null, null);
+
             var user = await _userManager.FindByEmailAsync(email);
             if (user == null)
-                return (false, "Invalid request.", null);
+                return (false, "Invalid or expired code.", null, null);
 
-            var claims = await _userManager.GetClaimsAsync(user);
-            var storedCode = claims.FirstOrDefault(c => c.Type == "ResetCode")?.Value;
+            var verifyResult = await _otpService.VerifyOtpAsync(user.Id, OtpPurpose.PasswordReset, code, user.Email);
+            if (!verifyResult.Success)
+                return (false, verifyResult.ErrorMessage ?? "Invalid or expired code.", null, null);
 
-            if (storedCode == null || storedCode != code)
-                return (false, "Invalid or expired code.", null);
-
-            return (true, null, user.Email);
+            var resetToken = await _userManager.GeneratePasswordResetTokenAsync(user);
+            return (true, null, user.Email, resetToken);
         }
 
-        public async Task<(bool success, string errorMessage)> ResetPasswordAsync(string email, string newPassword)
+        public async Task<(bool success, string? errorMessage)> ResetPasswordAsync(string email, string token, string newPassword)
         {
             _logger.LogInformation("Resetting password for {Email}", email);
 
+            if (SD.IsDemoAdmin(email))
+                return (false, SD.DemoAdminProtectedMessage);
+
+            if (string.IsNullOrWhiteSpace(token))
+                return (false, "Invalid or expired password reset token.");
+
             var user = await _userManager.FindByEmailAsync(email);
             if (user == null)
-                return (false, "User not found.");
+                return (false, "Invalid password reset request.");
 
-            var result = await _userManager.RemovePasswordAsync(user);
-            if (!result.Succeeded)
-                return (false, "Failed to remove old password.");
-
-            result = await _userManager.AddPasswordAsync(user, newPassword);
+            var result = await _userManager.ResetPasswordAsync(user, token, newPassword);
             if (!result.Succeeded)
                 return (false, string.Join(", ", result.Errors.Select(e => e.Description)));
 
-            // Log security activity
+            await _userManager.UpdateSecurityStampAsync(user);
+            await _otpService.InvalidateActiveOtpsAsync(user.Id, OtpPurpose.PasswordReset);
+
             var activity = new SecurityActivity
             {
                 UserId = user.Id,
                 ActivityType = "PasswordChange",
                 Description = "Password changed via forgot password",
-                IpAddress = null // ���� ������� �� ��� Controller
+                IpAddress = "Unknown"
             };
             await _securityActivityRepository.CreateAsync(activity);
-
-            // Clean up claims
-            var claims = await _userManager.GetClaimsAsync(user);
-            var resetCodeClaim = claims.FirstOrDefault(c => c.Type == "ResetCode");
-            if (resetCodeClaim != null)
-                await _userManager.RemoveClaimAsync(user, resetCodeClaim);
-            var lastResendClaim = claims.FirstOrDefault(c => c.Type == "LastResendTime");
-            if (lastResendClaim != null)
-                await _userManager.RemoveClaimAsync(user, lastResendClaim);
 
             return (true, null);
         }
 
-        public async Task<(bool success, string errorMessage, string newCode)> ResendPasswordResetCodeAsync(string email)
+        public async Task<(bool success, string? errorMessage, ApplicationUser? user, string? newCode)> ResendPasswordResetCodeAsync(string email)
         {
             _logger.LogInformation("Resending password reset code to {Email}", email);
 
+            if (SD.IsDemoAdmin(email))
+                return (false, SD.DemoAdminProtectedMessage, null, null);
+
             var user = await _userManager.FindByEmailAsync(email);
             if (user == null)
-                return (false, "User not found.", null);
+                return (true, null, null, null);
 
-            // Check cooldown
-            var claims = await _userManager.GetClaimsAsync(user);
-            var lastRequestClaim = claims.FirstOrDefault(c => c.Type == "LastResendTime");
-            var lastRequestTime = lastRequestClaim != null ? DateTime.Parse(lastRequestClaim.Value) : DateTime.MinValue;
+            var otpResult = await _otpService.GenerateOtpAsync(user.Id, OtpPurpose.PasswordReset, user.Email);
+            if (!otpResult.Success)
+                return (false, otpResult.ErrorMessage, null, null);
 
-            if ((DateTime.UtcNow - lastRequestTime).TotalSeconds < 60)
-                return (false, "Please wait before requesting a new code.", null);
-
-            var newCode = GenerateRandomCode();
-            await AddOrUpdateClaimAsync(user, "ResetCode", newCode);
-            await AddOrUpdateClaimAsync(user, "LastResendTime", DateTime.UtcNow.ToString());
-
-            return (true, null, newCode);
+            return (true, null, user, otpResult.Code);
         }
 
         #endregion
 
         #region External Login
 
-        public async Task<(bool success, string errorMessage, ApplicationUser user, string provider, string returnUrl)> HandleExternalLoginCallbackAsync(string returnUrl, string remoteError)
+        public async Task<(bool success, string errorMessage, ApplicationUser user, string provider, string returnUrl)> HandleExternalLoginCallbackAsync(string returnUrl, string? remoteError, bool isPersistent = false)
         {
             if (remoteError != null)
-                return (false, $"Error from {remoteError} provider.", null, null, null);
+                return (false, $"Error from {remoteError} provider.", null!, null!, null!);
 
             var info = await _signInManager.GetExternalLoginInfoAsync();
             if (info == null)
-                return (false, "Unable to retrieve login information.", null, null, null);
+                return (false, "Unable to retrieve login information.", null!, null!, null!);
 
-            // Check if user already exists with this external login
+            var effectiveIsPersistent = (info.AuthenticationProperties?.IsPersistent == true) || isPersistent;
+
             var user = await _userManager.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
             if (user != null)
             {
-                var signInResult = await _signInManager.ExternalLoginSignInAsync(info.LoginProvider, info.ProviderKey, isPersistent: false);
+                if (SD.IsDemoAdmin(user.Email))
+                    return (false, SD.DemoAdminProtectedMessage, null!, null!, null!);
+
+                var signInResult = await _signInManager.ExternalLoginSignInAsync(info.LoginProvider, info.ProviderKey, isPersistent: effectiveIsPersistent, bypassTwoFactor: false);
                 if (signInResult.Succeeded)
                 {
                     await _signInManager.UpdateExternalAuthenticationTokensAsync(info);
-                    return (true, null, user, info.LoginProvider, returnUrl);
+                    return (true, string.Empty, user, info.LoginProvider, returnUrl);
                 }
 
-                if (signInResult.IsLockedOut)
-                    return (false, "Your account is locked. Please try again later.", null, null, null);
+                if (signInResult.RequiresTwoFactor)
+                    return (false, "Two-factor authentication is required for this account. Please sign in with your email and password.", null!, null!, null!);
 
-                return (false, "External login failed.", null, null, null);
+                if (signInResult.IsLockedOut)
+                    return (false, "Your account is locked. Please try again later.", null!, null!, null!);
+
+                return (false, "External login failed.", null!, null!, null!);
             }
 
-            // Get email and name from external provider claims (e.g. Google / Facebook)
             var email = info.Principal.FindFirstValue(ClaimTypes.Email);
             if (string.IsNullOrWhiteSpace(email))
-                return (false, "Email not provided by external provider.", null, null, null);
+                return (false, "Email not provided by external provider.", null!, null!, null!);
+
+            if (SD.IsDemoAdmin(email))
+                return (false, SD.DemoAdminProtectedMessage, null!, null!, null!);
 
             var name = info.Principal.FindFirstValue(ClaimTypes.Name)
                        ?? info.Principal.FindFirstValue(ClaimTypes.GivenName)
                        ?? email.Split('@')[0];
 
-            // If email is already registered, link the external login and sign in directly
             var existingUser = await _userManager.FindByEmailAsync(email);
             if (existingUser != null)
             {
                 if (await _userManager.IsLockedOutAsync(existingUser))
-                    return (false, "Your account is locked. Please try again later.", null, null, null);
+                    return (false, "Your account is locked. Please try again later.", null!, null!, null!);
+
+                if (await _userManager.GetTwoFactorEnabledAsync(existingUser))
+                    return (false, "Two-factor authentication is enabled on this account. Please sign in with your password.", null!, null!, null!);
 
                 var addExistingLoginResult = await _userManager.AddLoginAsync(existingUser, info);
                 if (!addExistingLoginResult.Succeeded)
-                    return (false, string.Join(", ", addExistingLoginResult.Errors.Select(e => e.Description)), null, null, null);
+                    return (false, string.Join(", ", addExistingLoginResult.Errors.Select(e => e.Description)), null!, null!, null!);
 
                 if (!existingUser.EmailConfirmed)
                 {
@@ -409,12 +371,11 @@ namespace LushThreads.Application.Services
                     await _userManager.UpdateAsync(existingUser);
                 }
 
-                await _signInManager.SignInAsync(existingUser, isPersistent: false);
+                await _signInManager.SignInAsync(existingUser, isPersistent: effectiveIsPersistent);
                 await _signInManager.UpdateExternalAuthenticationTokensAsync(info);
-                return (true, null, existingUser, info.LoginProvider, returnUrl);
+                return (true, string.Empty, existingUser, info.LoginProvider, returnUrl);
             }
 
-            // Create new user directly using Google/Facebook profile info
             var newUser = new ApplicationUser
             {
                 Name = name,
@@ -425,46 +386,37 @@ namespace LushThreads.Application.Services
 
             var createResult = await _userManager.CreateAsync(newUser);
             if (!createResult.Succeeded)
-                return (false, string.Join(", ", createResult.Errors.Select(e => e.Description)), null, null, null);
+                return (false, string.Join(", ", createResult.Errors.Select(e => e.Description)), null!, null!, null!);
 
             await _userManager.AddToRoleAsync(newUser, SD.User);
 
             var addLoginResult = await _userManager.AddLoginAsync(newUser, info);
             if (!addLoginResult.Succeeded)
-                return (false, string.Join(", ", addLoginResult.Errors.Select(e => e.Description)), null, null, null);
+                return (false, string.Join(", ", addLoginResult.Errors.Select(e => e.Description)), null!, null!, null!);
 
-            await _signInManager.SignInAsync(newUser, isPersistent: false);
+            await _signInManager.SignInAsync(newUser, isPersistent: effectiveIsPersistent);
             await _signInManager.UpdateExternalAuthenticationTokensAsync(info);
 
-            return (true, null, newUser, info.LoginProvider, returnUrl);
+            return (true, string.Empty, newUser, info.LoginProvider, returnUrl);
         }
 
         #endregion
 
         #region Utilities
 
-        public async Task TrackUserDeviceAsync(ApplicationUser user, HttpContext httpContext)
+        public async Task<string> TrackUserDeviceAsync(ApplicationUser user, ClientRequestInfo clientInfo)
         {
-            var deviceToken = httpContext.Request.Cookies["DeviceToken"];
-            if (string.IsNullOrEmpty(deviceToken))
-            {
-                deviceToken = Guid.NewGuid().ToString();
-                httpContext.Response.Cookies.Append("DeviceToken", deviceToken, new CookieOptions
-                {
-                    Expires = DateTime.Now.AddYears(1),
-                    HttpOnly = true,
-                    Secure = true,
-                    SameSite = SameSiteMode.Lax
-                });
-            }
+            var deviceToken = string.IsNullOrWhiteSpace(clientInfo.DeviceToken)
+                ? Guid.NewGuid().ToString()
+                : clientInfo.DeviceToken;
 
-            var userAgent = httpContext.Request.Headers["User-Agent"].ToString();
-            var ipAddress = GetClientIpAddress(httpContext);
+            var userAgent = clientInfo.UserAgent ?? string.Empty;
+            var ipAddress = clientInfo.ClientIpAddress;
 
             var existingDevice = await _userDeviceRepository.GetAsync(d => d.DeviceToken == deviceToken);
             if (existingDevice != null)
             {
-                existingDevice.LastLoginDate = DateTime.Now;
+                existingDevice.LastLoginDate = DateTime.UtcNow;
                 await _userDeviceRepository.UpdateAsync(existingDevice);
             }
             else
@@ -473,38 +425,20 @@ namespace LushThreads.Application.Services
                 {
                     UserId = user.Id,
                     DeviceToken = deviceToken,
-                    DeviceName = GetDeviceName(),
+                    DeviceName = GetDeviceName(userAgent),
                     Browser = userAgent,
                     IpAddress = ipAddress,
-                    LastLoginDate = DateTime.Now
+                    LastLoginDate = DateTime.UtcNow
                 };
                 await _userDeviceRepository.CreateAsync(newDevice);
             }
+
+            return deviceToken;
         }
 
         public async Task LogoutAsync()
         {
             await _signInManager.SignOutAsync();
-        }
-
-        #endregion
-
-        #region Private Link Generators (will be overridden in controller with UrlHelper)
-
-        private string Generate2FALink(ApplicationUser user, string code)
-        {
-            // This should be generated in controller with UrlHelper
-            return "#";
-        }
-
-        private string GenerateVerificationLink(ApplicationUser user, string code)
-        {
-            return "#";
-        }
-
-        private string GeneratePasswordResetLink(ApplicationUser user, string token)
-        {
-            return "#";
         }
 
         #endregion

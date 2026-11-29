@@ -1,7 +1,7 @@
 using LushThreads.Application.ServiceInterfaces;
+using LushThreads.Application.ViewModels.Common;
 using LushThreads.Domain.Entites;
 using LushThreads.Application.Interfaces;
-using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -41,10 +41,10 @@ namespace LushThreads.Application.Services
         #region Public Methods
 
         /// <inheritdoc />
-        public async Task<string> TrackUserDeviceAsync(ApplicationUser user, HttpContext httpContext, string? deviceToken)
+        public async Task<string> TrackUserDeviceAsync(ApplicationUser user, ClientRequestInfo clientInfo)
         {
-            var userAgent = httpContext.Request.Headers["User-Agent"].ToString();
-            var ipAddress = GetClientIpAddress(httpContext);
+            var userAgent = clientInfo.UserAgent ?? string.Empty;
+            var ipAddress = NormalizeIpAddress(clientInfo.ClientIpAddress);
 
             var deviceInfo = new
             {
@@ -56,7 +56,7 @@ namespace LushThreads.Application.Services
                 Location = await _ipLocationService.GetLocationFromIpAsync(ipAddress)
             };
 
-            var existingDevice = await _userDeviceRepository.GetByUserAndTokenAsync(user.Id, deviceToken);
+            var existingDevice = await _userDeviceRepository.GetByUserAndTokenAsync(user.Id, clientInfo.DeviceToken);
 
             if (existingDevice != null)
             {
@@ -108,32 +108,25 @@ namespace LushThreads.Application.Services
         }
 
         /// <inheritdoc />
-        public string GetClientIpAddress(HttpContext httpContext)
+        public string NormalizeIpAddress(string? rawIpAddress)
         {
-            var ip = httpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-
-            if (string.IsNullOrEmpty(ip))
+            if (string.IsNullOrWhiteSpace(rawIpAddress) || !IPAddress.TryParse(rawIpAddress.Trim(), out var address))
             {
-                ip = httpContext.Connection.RemoteIpAddress?.ToString();
-            }
-            else
-            {
-                ip = ip.Split(',')[0].Trim();
+                return "Unknown";
             }
 
-            if (IPAddress.TryParse(ip, out var address))
+            if (IPAddress.IsLoopback(address))
             {
-                if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
-                {
-                    ip = address.MapToIPv4().ToString();
-                }
-                else if (ip == "::1")
-                {
-                    ip = "127.0.0.1";
-                }
+                return "127.0.0.1";
             }
 
-            return ip ?? "Unknown";
+            if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 &&
+                address.IsIPv4MappedToIPv6)
+            {
+                address = address.MapToIPv4();
+            }
+
+            return address.ToString();
         }
 
         #endregion

@@ -1,37 +1,36 @@
+using LushThreads.Application.Helpers;
+using LushThreads.Application.Interfaces;
 using LushThreads.Application.ServiceInterfaces;
+using LushThreads.Application.ViewModels.Products;
 using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
-using LushThreads.Application.ViewModels.Products;
-using LushThreads.Application.Interfaces;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Logging;
-using Stripe;
-using System;
-using System.Linq;
-using System.Threading.Tasks;
+using System.Collections.Concurrent;
 
 namespace LushThreads.Application.Services
 {
     public class OrderService : IOrderService
     {
-        #region Fields
-
         private readonly IOrderRepository _orderRepository;
         private readonly IOrderDetailRepository _orderDetailRepository;
+        private readonly IStockRepository _stockRepository;
+        private readonly IStripePaymentGateway _stripePaymentGateway;
+        private readonly IAppTransactionManager _transactionManager;
         private readonly IAdminActivityService _adminActivityService;
         private readonly IEmailSender _emailSender;
         private readonly IEmailTemplateService _emailTemplateService;
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly ILogger<OrderService> _logger;
-
-        #endregion
-
-        #region Constructor
+        private static readonly ConcurrentDictionary<int, SemaphoreSlim> RefundRetryLocks = new();
 
         public OrderService(
             IOrderRepository orderRepository,
             IOrderDetailRepository orderDetailRepository,
+            IStockRepository stockRepository,
+            IStripePaymentGateway stripePaymentGateway,
+            IAppTransactionManager transactionManager,
             IAdminActivityService adminActivityService,
             IEmailSender emailSender,
             IEmailTemplateService emailTemplateService,
@@ -40,6 +39,9 @@ namespace LushThreads.Application.Services
         {
             _orderRepository = orderRepository;
             _orderDetailRepository = orderDetailRepository;
+            _stockRepository = stockRepository;
+            _stripePaymentGateway = stripePaymentGateway;
+            _transactionManager = transactionManager;
             _adminActivityService = adminActivityService;
             _emailSender = emailSender;
             _emailTemplateService = emailTemplateService;
@@ -47,18 +49,7 @@ namespace LushThreads.Application.Services
             _logger = logger;
         }
 
-        #endregion
-
-        #region Private Methods
-
-        private string GenerateOrderLink(ApplicationUser user, int orderId)
-        {
-            return $"/Profile/Orders?userId={user.Id}";
-        }
-
-        #endregion
-
-        #region Public Methods
+        private string GenerateOrderLink() => "/Customer/Profile/Orders";
 
         public async Task<IEnumerable<OrderHeader>> GetAllOrdersAsync()
         {
@@ -72,7 +63,7 @@ namespace LushThreads.Application.Services
 
             var orderHeader = await _orderRepository.GetOrderWithUserAsync(orderId);
             if (orderHeader == null)
-                return null;
+                return null!;
 
             var orderDetails = await _orderRepository.GetOrderDetailsWithProductAsync(orderId);
 
@@ -137,25 +128,54 @@ namespace LushThreads.Application.Services
             if (order == null)
                 throw new InvalidOperationException($"Order {orderId} not found.");
 
-            if (order.OrderStatus != SD.StatusPending && order.OrderStatus != SD.StatusApproved)
+            if (!OrderStatusTransitions.CanApprove(order.OrderStatus))
                 throw new InvalidOperationException($"Order cannot be approved from status {order.OrderStatus}.");
 
-            var orderDetails = await _orderRepository.GetOrderDetailsWithProductAsync(orderId);
+            if (OrderStatusTransitions.IsUnpaidCreditOrder(order))
+                throw new InvalidOperationException("Cannot approve an unpaid credit card order.");
 
-            // Update stock (decrease)
-            await _orderRepository.UpdateStockForOrderDetailsAsync(orderDetails, increase: false);
+            var orderDetails = (await _orderRepository.GetOrderDetailsWithProductAsync(orderId))
+                .OrderBy(d => d.ProductId)
+                .ThenBy(d => d.Size)
+                .ToList();
+
+            // Preserve DelayedPayment for COD orders; only mark PaymentStatusApproved if not COD
+            var targetPaymentStatus = string.Equals(order.PaymentStatus, SD.PaymentStatusDelayedPayment, StringComparison.OrdinalIgnoreCase)
+                ? SD.PaymentStatusDelayedPayment
+                : SD.PaymentStatusApproved;
+
+            await _transactionManager.ExecuteInTransactionAsync(async ct =>
+            {
+                var claimed = await _orderRepository.TryTransitionOrderStatusAsync(
+                    orderId,
+                    SD.StatusPending,
+                    SD.StatusApproved,
+                    targetPaymentStatus,
+                    paymentDate: targetPaymentStatus == SD.PaymentStatusApproved ? DateTime.Now : null,
+                    cancellationToken: ct);
+
+                if (!claimed)
+                    throw new InvalidOperationException("Order has already been approved or modified concurrently.");
+
+                foreach (var detail in orderDetails)
+                {
+                    var deducted = await _stockRepository.TryDeductStockAsync(detail.ProductId, detail.Size, detail.Count, ct);
+                    if (!deducted)
+                    {
+                        throw new InvalidOperationException(
+                            $"Insufficient stock for Product ID {detail.ProductId} (Size: {detail.Size}).");
+                    }
+                }
+            });
 
             order.OrderStatus = SD.StatusApproved;
-            order.PaymentStatus = SD.PaymentStatusApproved;
-            order.PaymentDate = DateTime.Now;
+            order.PaymentStatus = targetPaymentStatus;
 
-            await _orderRepository.UpdateAsync(order);
             await _adminActivityService.LogActivityAsync(userId, "OrderApproval", $"Approved Order (order: #{order.Id})", ipAddress);
 
-            // Send email
-            if (order.ApplicationUser != null)
+            if (order.ApplicationUser != null && !string.IsNullOrWhiteSpace(order.ApplicationUser.Email))
             {
-                var emailBody = _emailTemplateService.GetOrderInProcessEmail(order.ApplicationUser, order.Id, GenerateOrderLink(order.ApplicationUser, order.Id));
+                var emailBody = _emailTemplateService.GetOrderInProcessEmail(order.ApplicationUser, order.Id, GenerateOrderLink());
                 await _emailSender.SendEmailAsync(order.ApplicationUser.Email, "Your Order Has Been Approved", emailBody);
             }
         }
@@ -168,48 +188,18 @@ namespace LushThreads.Application.Services
             if (order == null)
                 throw new InvalidOperationException($"Order {orderId} not found.");
 
-            if (order.OrderStatus != SD.StatusPending && order.OrderStatus != SD.StatusApproved)
-                throw new InvalidOperationException($"Cannot cancel order with status: {order.OrderStatus}.");
+            await OrderLifecycleHelper.CancelOrderWithRefundAndStockAsync(
+                order,
+                _orderRepository,
+                _stockRepository,
+                _stripePaymentGateway,
+                _transactionManager);
 
-            var orderDetails = await _orderRepository.GetOrderDetailsWithProductAsync(orderId);
-
-            // If order was approved, restore stock
-            if (order.OrderStatus == SD.StatusApproved)
-            {
-                await _orderRepository.UpdateStockForOrderDetailsAsync(orderDetails, increase: true);
-            }
-
-            // Process refund if payment was made
-            if (!string.IsNullOrEmpty(order.PaymentIntentId))
-            {
-                var refundService = new RefundService();
-                var refundOptions = new RefundCreateOptions
-                {
-                    PaymentIntent = order.PaymentIntentId,
-                    Reason = RefundReasons.RequestedByCustomer
-                };
-
-                try
-                {
-                    refundService.Create(refundOptions);
-                    order.PaymentStatus = SD.StatusRefunded;
-                }
-                catch (StripeException ex)
-                {
-                    _logger.LogError(ex, "Refund failed for order {OrderId}.", orderId);
-                    throw new InvalidOperationException("Refund failed. Please check Stripe dashboard.", ex);
-                }
-            }
-
-            order.OrderStatus = SD.StatusCancelled;
-
-            await _orderRepository.UpdateAsync(order);
             await _adminActivityService.LogActivityAsync(userId, "OrderCancellation", $"Cancelled Order (order: #{order.Id})", ipAddress);
 
-            // Send email
-            if (order.ApplicationUser != null)
+            if (order.ApplicationUser != null && !string.IsNullOrWhiteSpace(order.ApplicationUser.Email))
             {
-                var emailBody = _emailTemplateService.GetOrderCancelledEmail(order.ApplicationUser, order.Id, GenerateOrderLink(order.ApplicationUser, order.Id));
+                var emailBody = _emailTemplateService.GetOrderCancelledEmail(order.ApplicationUser, order.Id, GenerateOrderLink());
                 await _emailSender.SendEmailAsync(order.ApplicationUser.Email, "Your Order Has Been Cancelled", emailBody);
             }
         }
@@ -222,19 +212,25 @@ namespace LushThreads.Application.Services
             if (order == null)
                 throw new InvalidOperationException($"Order {orderId} not found.");
 
-            if (order.OrderStatus != SD.StatusApproved)
-                throw new InvalidOperationException("Only approved orders can be shipped.");
+            if (!OrderStatusTransitions.CanShip(order.OrderStatus))
+                throw new InvalidOperationException("Only approved or processing orders can be shipped.");
+
+            var transitioned = await _orderRepository.TryTransitionOrderStatusAsync(
+                orderId,
+                order.OrderStatus!,
+                SD.StatusShipped,
+                shippingDate: DateTime.Now);
+
+            if (!transitioned)
+                throw new InvalidOperationException("Order status changed concurrently and could not be shipped.");
 
             order.OrderStatus = SD.StatusShipped;
-            order.ShippingDate = DateTime.Now;
 
-            await _orderRepository.UpdateAsync(order);
             await _adminActivityService.LogActivityAsync(userId, "OrderShipped", $"Shipped Order (order: #{order.Id})", ipAddress);
 
-            // Send email
-            if (order.ApplicationUser != null)
+            if (order.ApplicationUser != null && !string.IsNullOrWhiteSpace(order.ApplicationUser.Email))
             {
-                var emailBody = _emailTemplateService.GetOrderShippedEmail(order.ApplicationUser, order.Id, GenerateOrderLink(order.ApplicationUser, order.Id));
+                var emailBody = _emailTemplateService.GetOrderShippedEmail(order.ApplicationUser, order.Id, GenerateOrderLink());
                 await _emailSender.SendEmailAsync(order.ApplicationUser.Email, "Your Order Has Been Shipped", emailBody);
             }
         }
@@ -247,44 +243,129 @@ namespace LushThreads.Application.Services
             if (order == null)
                 throw new InvalidOperationException($"Order {orderId} not found.");
 
-            if (order.OrderStatus != SD.StatusShipped)
+            if (!OrderStatusTransitions.CanDeliver(order.OrderStatus))
                 throw new InvalidOperationException("Cannot mark as delivered unless order is shipped.");
+
+            var transitioned = await _orderRepository.TryTransitionOrderStatusAsync(
+                orderId,
+                SD.StatusShipped,
+                SD.StatusDelivered);
+
+            if (!transitioned)
+                throw new InvalidOperationException("Order status changed concurrently and could not be marked delivered.");
 
             order.OrderStatus = SD.StatusDelivered;
 
-            await _orderRepository.UpdateAsync(order);
             await _adminActivityService.LogActivityAsync(userId, "OrderDelivered", $"Delivered Order (order: #{order.Id})", ipAddress);
 
-            // Send email
-            if (order.ApplicationUser != null)
+            if (order.ApplicationUser != null && !string.IsNullOrWhiteSpace(order.ApplicationUser.Email))
             {
-                var emailBody = _emailTemplateService.GetOrderDeliveredEmail(order.ApplicationUser, order.Id, GenerateOrderLink(order.ApplicationUser, order.Id));
+                var emailBody = _emailTemplateService.GetOrderDeliveredEmail(order.ApplicationUser, order.Id, GenerateOrderLink());
                 await _emailSender.SendEmailAsync(order.ApplicationUser.Email, "Your Order Has Been Delivered", emailBody);
             }
         }
 
-        public async Task RemoveCanceledOrRefundedOrderAsync(int orderId, string returnUrl)
+        public async Task RemoveCanceledOrRefundedOrderAsync(int orderId, string? returnUrl)
         {
             _logger.LogInformation("Removing cancelled/refunded order {OrderId}.", orderId);
 
-            var order = await _orderRepository.GetAsync(o => o.Id == orderId &&
-                (o.OrderStatus == SD.StatusCancelled || o.OrderStatus == SD.StatusRefunded));
-
-            if (order == null)
+            var order = await _orderRepository.GetAsync(o => o.Id == orderId);
+            if (order == null || !OrderStatusTransitions.CanRemove(order))
                 throw new InvalidOperationException("Order not found or not eligible for removal.");
 
-            // ÍÐÝ ÊÝÇÕíá ÇáØáÈ ÃæáÇð
             var orderDetails = await _orderRepository.GetOrderDetailsAsync(orderId);
-            if (orderDetails.Any())
-            {
-                await _orderDetailRepository.DeleteRangeAsync(orderDetails);
-            }
 
-            // Ëã ÍÐÝ ÇáØáÈ äÝÓå
-            await _orderRepository.DeleteAsync(order);
+            await _transactionManager.ExecuteInTransactionAsync(async ct =>
+            {
+                if (orderDetails.Any())
+                    await _orderDetailRepository.DeleteRangeAsync(orderDetails, ct);
+
+                await _orderRepository.DeleteAsync(order, ct);
+            });
+
             _logger.LogInformation("Order {OrderId} removed successfully.", orderId);
         }
 
-        #endregion
+        public async Task<bool> RetryRefundAsync(int orderId, string userId, string ipAddress)
+        {
+            _logger.LogInformation("Admin {UserId} requested refund retry for order {OrderId}.", userId, orderId);
+
+            var orderLock = RefundRetryLocks.GetOrAdd(orderId, _ => new SemaphoreSlim(1, 1));
+            await orderLock.WaitAsync();
+            try
+            {
+                var order = await _orderRepository.GetOrderWithUserAsync(orderId);
+                if (order == null)
+                    throw new InvalidOperationException($"Order {orderId} not found.");
+
+                if (!string.Equals(order.OrderStatus, SD.StatusCancelled, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Refund retry is only allowed for cancelled orders.");
+
+                if (string.Equals(order.PaymentStatus, SD.PaymentStatusRefunded, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Refund has already been completed for this order.");
+
+                var isRefundFailed = string.Equals(order.PaymentStatus, SD.PaymentStatusRefundFailed, StringComparison.OrdinalIgnoreCase);
+                var isRefundPending = string.Equals(order.PaymentStatus, SD.PaymentStatusRefundPending, StringComparison.OrdinalIgnoreCase);
+
+                if (!isRefundFailed && !isRefundPending)
+                    throw new InvalidOperationException("Refund is not eligible for retry in its current payment state.");
+
+                if (string.IsNullOrWhiteSpace(order.PaymentIntentId))
+                    throw new InvalidOperationException("Refund cannot be retried because no Stripe PaymentIntent is recorded.");
+
+                if (isRefundFailed)
+                {
+                    var claimed = await _orderRepository.TryTransitionPaymentStatusAsync(
+                        orderId,
+                        SD.PaymentStatusRefundFailed,
+                        SD.PaymentStatusRefundPending,
+                        SD.StatusCancelled);
+
+                    if (!claimed)
+                        throw new InvalidOperationException("Refund retry is already in progress or has been completed.");
+                }
+
+                var refundResult = await _stripePaymentGateway.CreateRefundAsync(
+                    order.PaymentIntentId,
+                    idempotencyKey: $"refund-order-{order.Id}-{order.PaymentIntentId}");
+
+                if (refundResult.Succeeded)
+                {
+                    await _orderRepository.TryTransitionPaymentStatusAsync(
+                        orderId,
+                        SD.PaymentStatusRefundPending,
+                        SD.PaymentStatusRefunded,
+                        SD.StatusCancelled);
+
+                    await _adminActivityService.LogActivityAsync(userId, "OrderRefundRetry", $"Retried and completed refund for Order (order: #{order.Id})", ipAddress);
+                    return true;
+                }
+
+                if (refundResult.IsPending)
+                {
+                    await _orderRepository.TryTransitionPaymentStatusAsync(
+                        orderId,
+                        SD.PaymentStatusRefundPending,
+                        SD.PaymentStatusRefundPending,
+                        SD.StatusCancelled);
+
+                    await _adminActivityService.LogActivityAsync(userId, "OrderRefundRetryPending", $"Retried refund for Order (order: #{order.Id}); still pending with Stripe", ipAddress);
+                    return false;
+                }
+
+                await _orderRepository.TryTransitionPaymentStatusAsync(
+                    orderId,
+                    SD.PaymentStatusRefundPending,
+                    SD.PaymentStatusRefundFailed,
+                    SD.StatusCancelled);
+
+                _logger.LogWarning("Refund retry failed for Order {OrderId}: {Reason}", orderId, refundResult.ErrorMessage);
+                throw new InvalidOperationException("Refund retry failed. Please check Stripe and try again.");
+            }
+            finally
+            {
+                orderLock.Release();
+            }
+        }
     }
 }
