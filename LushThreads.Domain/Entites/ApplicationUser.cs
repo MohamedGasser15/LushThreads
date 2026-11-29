@@ -1,5 +1,4 @@
 ﻿using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc.Rendering;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
@@ -13,7 +12,7 @@ namespace LushThreads.Domain.Entites
     public class ApplicationUser : IdentityUser
     {
         [Required]
-        public string Name { get; set; }
+        public string Name { get; set; } = string.Empty;
         public string? PostalCode { get; set; }
         public string? Country { get; set; } = "Egypt";
         public string? StreetAddress { get; set; }
@@ -29,16 +28,14 @@ namespace LushThreads.Domain.Entites
         public string? Currency { get; set; } = "USD";
         public string? PaymentMehtod { get; set; } = "Cash";
         public string? PreferredCarriers { get; set; } = "Bosta";
-        public string StripeCustomerId { get; set; }
-        public List<PaymentMethod> PaymentMethods { get; set; }
+        public string? StripeCustomerId { get; set; }
+        public List<PaymentMethod> PaymentMethods { get; set; } = new();
         public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
 
         [NotMapped]
-        public string RoleId { get; set; }
+        public string? RoleId { get; set; }
         [NotMapped]
-        public string Role { get; set; }
-        [NotMapped]
-        public IEnumerable<SelectListItem> RoleList { get; set; }
-        public virtual ICollection<CartItem> CartItems { get; set; }
+        public string? Role { get; set; }
+        public virtual ICollection<CartItem> CartItems { get; set; } = new List<CartItem>();
     }
 }

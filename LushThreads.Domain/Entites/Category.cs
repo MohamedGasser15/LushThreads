@@ -13,15 +13,15 @@ namespace LushThreads.Domain.Entites
         public int Category_Id { get; set; }
 
         [Required]
-        public string Category_Name { get; set; }
+        public string Category_Name { get; set; } = string.Empty;
 
         // Add ParentCategoryId for self-referencing relationship
         public int? ParentCategoryId { get; set; }
 
         // Navigation property for the parent category
-        public Category ParentCategory { get; set; }
+        public Category? ParentCategory { get; set; }
 
         // Navigation property for subcategories
-        public ICollection<Category> Subcategories { get; set; }
+        public ICollection<Category> Subcategories { get; set; } = new List<Category>();
     }
 }

@@ -13,7 +13,7 @@ namespace LushThreads.Domain.Entites
         public int Id { get; set; }
 
         [Required]
-        public string UserId { get; set; }
+        public string UserId { get; set; } = string.Empty;
 
         // Stripe-related fields
         public string? StripePaymentMethodId { get; set; }
@@ -39,6 +39,6 @@ namespace LushThreads.Domain.Entites
 
         // Navigation property
         [ForeignKey("UserId")]
-        public ApplicationUser User { get; set; }
+        public ApplicationUser? User { get; set; }
     }
 }

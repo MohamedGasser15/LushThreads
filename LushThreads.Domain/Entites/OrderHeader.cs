@@ -1,5 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.ComponentModel.DataAnnotations;
@@ -12,17 +11,16 @@ namespace LushThreads.Domain.Entites
     public class OrderHeader
     {
         public int Id { get; set; }
-        public string ApplicationUserId { get; set; }
+        public string ApplicationUserId { get; set; } = string.Empty;
         [ForeignKey("ApplicationUserId")]
-        [ValidateNever]
-        public ApplicationUser ApplicationUser { get; set; }
+        public ApplicationUser? ApplicationUser { get; set; }
 
         public DateTime OrderDate { get; set; }
         public DateTime ShippingDate { get; set; }
-        public double OrderTotal { get; set; }
-        public double Subtotal { get; set; }  // Sum of all items before fees
-        public double ShippingFee { get; set; }
-        public double Tax { get; set; }
+        public decimal OrderTotal { get; set; }
+        public decimal Subtotal { get; set; }  // Sum of all items before fees
+        public decimal ShippingFee { get; set; }
+        public decimal Tax { get; set; }
 
         public string? OrderStatus { get; set; }
         public string? PaymentStatus { get; set; }
@@ -36,14 +34,14 @@ namespace LushThreads.Domain.Entites
         public string? PaymentIntentId { get; set; }
 
         [Required]
-        public string PhoneNumber { get; set; }
+        public string PhoneNumber { get; set; } = string.Empty;
         [Required]
-        public string StreetAddress { get; set; }
+        public string StreetAddress { get; set; } = string.Empty;
         [Required]
-        public string Country { get; set; }
+        public string Country { get; set; } = string.Empty;
         [Required]
-        public string PostalCode { get; set; }
+        public string PostalCode { get; set; } = string.Empty;
         [Required]
-        public string Name { get; set; }
+        public string Name { get; set; } = string.Empty;
     }
 }
