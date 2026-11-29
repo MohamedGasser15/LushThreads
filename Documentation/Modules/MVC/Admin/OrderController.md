@@ -4,98 +4,68 @@
 
 ## Overview
 
-### Purpose
-Complete administrative order management hub handling order listing, granular order inspection, inline customer & shipping edits, tracking number assignment, lifecycle state transitions (`Approve` → `ShipOrder` → `MarkAsDelivered`), cancellations with automated Stripe refunds, and cleanup deletion of cancelled/refunded orders.
+### Module Responsibility
+`OrderController` (`LushThreads/Areas/Admin/Controllers/OrderController.cs`) manages the administrative order fulfillment lifecycle: viewing orders, editing customer/shipping details, updating carrier tracking, approving orders, shipping, marking delivered, cancelling with Stripe refund + stock restoration, retrying failed/pending refunds (`RetryRefund`), and removing cancelled/refunded orders.
 
 ### Business Objective
-Coordinate end-to-end fulfillment from payment confirmation through courier dispatch, customer email updates (`MailKit`), and stock synchronization.
+Provide reliable end-to-end order operations with atomic state transitions, safe Stripe refund recovery, inventory restoration, and clean error reporting.
 
 ---
 
-## Module Architecture
+## Dependencies & Responsibilities
 
-```
-Presentation           Areas/Admin/Views/Order/Index.cshtml (593 lines)
-                       Areas/Admin/Views/Order/Details.cshtml (732 lines)
-Controller             OrderController : Controller (247 lines, 10 actions)
-Application            IOrderService -> OrderService (290 lines)
-                       IEmailTemplateService -> EmailTemplateService
-Infrastructure         IOrderRepository, IOrderDetailRepository, IEmailSender (MailKit)
-External               Stripe.net (RefundService)
-```
-
-### Dependencies (`:18-19`)
-`IOrderService`, `UserManager<ApplicationUser>`.
+| Dependency | Responsibility |
+|---|---|
+| `IOrderService` | Executes order queries, fulfillment transitions, Stripe refunds, `RetryRefundAsync`, stock restoration, and `AdminActivity` logging |
+| `UserManager<ApplicationUser>` | Resolves the acting admin user ID for audit logging |
+| `ILogger<OrderController>` | Logs order mutation failures and refund recovery diagnostics |
 
 ---
 
-## Folder Structure
+## Endpoints & Route Surface
 
-```
-Areas/Admin/Controllers/
-└── OrderController.cs                      # 247 lines — 10 actions
+**Area:** `[Area("Admin")]` · **Authorization:** `[Authorize(Roles = SD.Admin)]` · **CSRF Protection:** Global `AutoValidateAntiforgeryTokenAttribute` on all `POST` actions.
 
-Areas/Admin/Views/Order/
-├── Index.cshtml                            # 593 lines — Filterable orders table + quick actions
-└── Details.cshtml                          # 732 lines — Line items, customer/shipping modals, tracking & lifecycle buttons
-
-LushThreads.Application/ViewModels/Products/
-└── OrderVM.cs                              #  15 lines — OrderHeader + IEnumerable<OrderDetail>
-```
+| Action | HTTP | Parameters | Purpose |
+|---|---|---|---|
+| `Index` | `GET` | — | Lists all orders |
+| `Details` | `GET` | `int id` | Displays full `OrderVM` (`OrderHeader`, `OrderDetails`, payment & tracking status) |
+| `UpdateCustomerInfo` | `POST` | `int orderId, string name, string phoneNumber` | Updates recipient name and phone number |
+| `UpdateShippingInfo` | `POST` | `int orderId, string streetAddress, string country, string postalCode` | Updates shipping address fields |
+| `UpdateTracking` | `POST` | `int id, string trackingNumber, string carrier` | Sets carrier and tracking number |
+| `Approve` | `POST` | `int id, string? returnUrl = null` | Transitions eligible order to `StatusApproved` |
+| `Cancel` | `POST` | `int id, string? returnUrl = null` | Cancels order, restores stock, and issues Stripe refund when paid |
+| `RetryRefund` | `POST` | `int id, string? returnUrl = null` | Retries Stripe refund for orders stuck in `RefundFailed` or `RefundPending` |
+| `ShipOrder` | `POST` | `int id` | Marks order `StatusShipped` |
+| `MarkAsDelivered` | `POST` | `int id, string? returnUrl = null` | Marks order `StatusDelivered` |
+| `RemoveCanceledRefundedOrders` | `POST` | `int id, string? returnUrl = null` | Removes eligible cancelled/refunded order record |
 
 ---
 
-## Internal Workflows & State Machine
+## Request & Execution Flow
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Pending : COD or Unpaid Checkout
-    [*] --> Approved : Stripe Payment Succeeded
-    Pending --> Approved : ApproveOrderAsync (-Stock, Mail InProcess)
-    Approved --> Processing : ApproveOrderAsync
-    Approved --> Shipped : ShipOrderAsync (+ShippingDate, Mail Shipped)
-    Processing --> Shipped : ShipOrderAsync
-    Shipped --> Delivered : MarkAsDelivered (Mail Delivered)
-    Pending --> Cancelled : CancelOrderAsync (+Stock)
-    Approved --> Refunded : CancelOrderAsync (Stripe Refund + Stock, Mail Cancelled)
+flowchart TD
+    A[POST /Admin/Order/Cancel or RetryRefund] --> B[IOrderService inside AppTransactionManager]
+    B --> C{Order paid via Stripe?}
+    C -->|No COD| D[Atomic TryTransition -> Cancelled + Restore Stock]
+    C -->|Yes| E[IPaymentGateway.RefundAsync]
+    E -->|Succeeded| F[TryTransition -> Cancelled / Refunded + Restore Stock]
+    E -->|Failed| G[Mark RefundFailed / RefundPending<br/>Admin can invoke RetryRefund later]
 ```
 
-### Side Effects Verified in `OrderService.cs`
-- **`ApproveOrderAsync` (`:132`):** Calls `OrderRepository.UpdateStockForOrderDetailsAsync(..., increase: false)` to reserve/deduct inventory and sends `GetOrderInProcessEmail`.
-- **`CancelOrderAsync` (`:163`):** If `PaymentIntentId` exists, calls Stripe `RefundService.CreateAsync(...)`, restores stock (`increase: true`), sets `StatusRefunded` or `StatusCancelled`, and sends `GetOrderCancelledEmail`.
-- **`ShipOrderAsync` (`:217`) & `DeliverOrderAsync` (`:242`):** Enforces valid prior states (throws `InvalidOperationException` on invalid transition), records timestamps, logs `AdminActivity`, and emails customer status HTML.
+---
+
+## Business Rules, Security & Design Decisions
+
+- **Atomic State Transitions (`OrderStatusTransitions` & `TryTransition*`):** Order state transitions are validated against allowed transition rules and executed via conditional SQL updates (`OrderRepository.TryTransition*`), preventing concurrent admin/webhook/customer race conditions.
+- **Refund Recovery (`RetryRefund`):** When a Stripe refund fails transiently during cancellation, the order enters `PaymentStatusRefundFailed` or `PaymentStatusRefundPending` instead of silently losing track of the refund, allowing admins to retry via `RetryRefund`.
+- **Safe User-Facing Errors (`SafeBusinessError`):** Business exceptions are sanitized with `SafeBusinessError.Format` before rendering in `TempData["Error"]` so internal stack traces or Stripe API keys/details are never exposed.
+- **Open-Redirect Protection:** `returnUrl` parameters are validated with `Url.IsLocalUrl(returnUrl)` before redirecting.
 
 ---
 
-## Controllers & Endpoints
+## Database Interactions & Related Tests
 
-**Route:** `/Admin/Order/{action}` · **Authorization:** `[Area("Admin")]`, `[Authorize(Roles = SD.Admin)]` (`:12-13`)
-
-| Action | HTTP | Line | Anti-Forgery | Parameters | Destination |
-|---|---|---|---|---|---|
-| `Index` | `GET` | `:38` | — | — | `Index.cshtml` (`IEnumerable<OrderHeader>`) |
-| `Details` | `GET` | `:47` | — | `int id` | `Details.cshtml` (`OrderVM`) |
-| `UpdateCustomerInfo` | `POST` | `:59-60` | ❌ Missing | `orderId, name, phoneNumber` | Redirect `Details` |
-| `UpdateShippingInfo` | `POST` | `:82-83` | ❌ Missing | `orderId, streetAddress, country, postalCode` | Redirect `Details` |
-| `UpdateTracking` | `POST` | `:105-107` | ✅ Token | `id, trackingNumber, carrier` | Redirect `Details` |
-| `Approve` | `POST` | `:129-131` | ✅ Token | `int id, string? returnUrl` | Redirect `returnUrl` or `Index` |
-| `Cancel` | `POST` | `:153-155` | ✅ Token | `int id, string? returnUrl` | Redirect `returnUrl` or `Index` |
-| `ShipOrder` | `POST` | `:177-179` | ✅ Token | `int id` | Redirect `Index`/`Details` |
-| `MarkAsDelivered` | `POST` | `:201-203` | ✅ Token | `int id, string? returnUrl` | Redirect `returnUrl` or `Index` |
-| `RemoveCanceledRefundedOrders` | `POST` | `:225-227` | ✅ Token | `int id, string? returnUrl` | Deletes cancelled/refunded order |
-
----
-
-## Security Analysis & Hidden Behaviors
-
-| Issue | Severity | Location | Details |
-|---|---|---|---|
-| Missing Anti-Forgery | ⚠️ CSRF | `OrderController.cs:59-100` | `UpdateCustomerInfo` (`:59-77`) and `UpdateShippingInfo` (`:82-100`) omit `[ValidateAntiForgeryToken]`, whereas the other 6 POSTs enforce it |
-| Stripe Secret Dependency | ℹ️ Config | `OrderService.cs:163` | Refund flow requires valid `Stripe:SecretKey`; fails cleanly if missing/test mismatch |
-| State Machine Guard | ✅ Verified | `OrderServiceTests.cs` | Trying to ship an unapproved order throws `InvalidOperationException` |
-
----
-
-## Change Log
-
-**Current functionality (verified):** Covered by 4 unit tests in `OrderServiceTests.cs` (`GetAllOrdersAsync`, `ApproveOrderAsync`, `ShipOrderAsync`, `DeliverOrderAsync`).
+- **Database Tables:** `OrderHeaders`, `OrderDetails`, `Stocks`, `AdminActivities`.
+- **Related Tests:** `LushThreads.Tests/Services/OrderServiceTests.cs`, `LushThreads.Tests/Services/OrderServiceLifecycleTests.cs`, `LushThreads.Tests/Integration/SqlServerConcurrencyTests.cs`.

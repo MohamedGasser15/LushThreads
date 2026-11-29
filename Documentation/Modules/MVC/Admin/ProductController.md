@@ -4,93 +4,47 @@
 
 ## Overview
 
-### Purpose
-Manages the full catalog SKU lifecycle in the Admin portal: product listing, Create/Edit (`Upsert`) with multi-size stock matrix (`Stocks`) and file or base64-cropped image saving to `wwwroot/img`, product deletion, and `MakeFeatured` toggle for Home showcase placement.
+### Module Responsibility
+`ProductController` (`LushThreads/Areas/Admin/Controllers/ProductController.cs`) manages catalog `Product` creation, editing, multi-size `Stock` management, product image upload/cropping, featured status toggling, and deletion.
 
 ### Business Objective
-Keep catalog pricing, garment photography, multi-size stock levels, and featured merchandising synchronized with the Customer storefront.
+Enable administrators to maintain products, size-level inventory, and product imagery safely with server-side image validation and fallback protection.
 
 ---
 
-## Module Architecture
+## Dependencies & Responsibilities
 
-```
-Presentation           Areas/Admin/Views/Product/Index.cshtml (556 lines)
-                       Areas/Admin/Views/Product/Upsert.cshtml (445 lines)
-Controller             ProductController : Controller (167 lines, 5 actions)
-Application            IProductService -> ProductService (416 lines)
-                       IAdminActivityService -> AdminActivityService
-Infrastructure         IProductRepository, IBrandRepository, ICategoryRepository, IStockRepository
-Storage                IWebHostEnvironment -> wwwroot/img/
-```
-
-### Dependencies (`:24-25`)
-`IProductService`, `UserManager<ApplicationUser>`.
+| Dependency | Responsibility |
+|---|---|
+| `IProductService` | Executes product CRUD, stock updates, image persistence via `IProductImageStorage`, `MakeFeatured`, and `AdminActivity` logging |
+| `UserManager<ApplicationUser>` | Resolves current admin user ID for audit attribution |
 
 ---
 
-## Folder Structure
+## Endpoints & Route Surface
 
-```
-Areas/Admin/Controllers/
-└── ProductController.cs                    # 167 lines — Index, Upsert(GET/POST), Delete, MakeFeatured
+**Area:** `[Area("Admin")]` · **Authorization:** `[Authorize(Roles = SD.Admin)]` · **CSRF Protection:** Global `AutoValidateAntiforgeryTokenAttribute` on all `POST` actions.
 
-Areas/Admin/Views/Product/
-├── Index.cshtml                            # 556 lines — Product inventory table, featured toggles, filters
-└── Upsert.cshtml                           # 445 lines — Multi-field form, image cropper modal, dynamic size/qty rows
-
-LushThreads.Application/ViewModels/Products/
-└── ProductViewModel.cs                     #  18 lines — Product, BrandList, CategoryList, List<Stock>
-```
-
----
-
-## Internal Workflows & Runtime Behavior
-
-### Workflow: Product Upsert (Image Cropper + Multi-Size Stocks)
-
-```mermaid
-flowchart TD
-    A[GET Upsert id] --> B[GetProductViewModelForUpsertAsync id]
-    B --> C[Load BrandList, BuildCategoryListAsync, Stocks]
-    D[POST Upsert viewModel, file?, croppedImageData?] --> E[UpsertProductAsync]
-    E --> F[SaveImageAsync -> Save cropped base64 OR IFormFile to wwwroot/img]
-    E --> G[Create or Update Product row]
-    E --> H[Upsert per-size Stock entries]
-    E --> I[Log AdminActivity -> Redirect Index]
-```
-
-#### Runtime Notes (`ProductService.cs:79-390`)
-- **`SaveImageAsync` (`:79`):** Supports both base64 data URLs from the client image cropper (`croppedImageData`) and traditional multipart `IFormFile` uploads; cleans up replaced images.
-- **`FixLegacyProductsAsync` (`:161`):** Automatically normalizes legacy rows during management operations.
-- **`ToggleFeaturedAsync` (`:383`):** Flips `Product.IsFeatured`, immediately affecting `HomeController.Home`.
-
----
-
-## Controllers & Endpoints
-
-**Route:** `/Admin/Product/{action}` · **Authorization:** `[Area("Admin")]`, `[Authorize(Roles = SD.Admin)]` (`:18-19`)
-
-| Action | HTTP | Line | Protection | Parameters | Outcome |
-|---|---|---|---|---|---|
-| `Index` | `GET` | `:49` | ✅ `Admin` | — | `Index.cshtml` (`IEnumerable<Product>`) |
-| `Upsert` | `GET` | `:59` | ✅ `Admin` | `int id` | `Upsert.cshtml` (`ProductViewModel`) |
-| `Upsert` | `POST` | `:72-74` | ✅ Token | `ProductViewModel`, `IFormFile? file`, `string? croppedImageData` | Saves product + stocks + image → `Index` |
-| `Delete` | `GET` | `:120` | ❌ GET mutation | `int id` | Deletes product + Redirect `Index` |
-| `MakeFeatured` | `POST` | `:142-144` | ✅ Token | `int id` | Toggles `IsFeatured` + Redirect `Index` |
-
----
-
-## Security Analysis & Known Bugs
-
-| Issue | Severity | Location | Details |
+| Action | HTTP | Parameters | Purpose |
 |---|---|---|---|
-| GET-Based Delete | ⚠️ CSRF Risk | `ProductController.cs:120` | `Delete(int id)` runs on HTTP `GET` without `[HttpPost] [ValidateAntiForgeryToken]` |
-| Missing `ModelState.IsValid` Check | 🐛 Bug | `ProductController.cs:74-115` | `Upsert` POST does not validate `ModelState.IsValid` before calling `UpsertProductAsync` |
-| Base64 Image Payload | ℹ️ Technical Note | `ProductService.cs:79` | Large unresized cropped base64 strings travel as form string fields (`croppedImageData`) |
+| `Index` | `GET` | — | Lists all catalog products with brand, category, and stock summary |
+| `Upsert` | `GET` | `int id` (`0` = create) | Renders `ProductViewModel` with brand/category select lists and stock inputs |
+| `Upsert` | `POST` | `ProductViewModel viewModel, IFormFile? file, string? croppedImageData` | Validates and saves product, size stocks, and uploaded/cropped image |
+| `Delete` | `POST` | `int id` | Deletes product and cleans up stored local image |
+| `MakeFeatured` | `POST` | `int id` | Toggles `IsFeatured` flag on product |
 
 ---
 
-## Change Log
+## Business Rules, Security & Design Decisions
 
-**Current functionality (verified):** Covered by `ProductServiceTests.cs` (2 tests: `ToggleFeaturedAsync`, `GetProductByIdAsync`).
+- **Image Validation & Normalization (`LocalProductImageStorage`):** Uploaded files (`IFormFile`) and base64 cropped images (`croppedImageData`) are validated for allowed extensions/signatures and size limits, stored under `wwwroot/img/products/` with normalized `/img/products/...` paths, and cleaned up when replaced or deleted.
+- **POST-Only Mutations:** Both `Delete` and `MakeFeatured` require `[HttpPost]` and anti-forgery token verification.
+- **Stock Persistence:** Size quantities (`Stocks`) are saved atomically alongside the product in `ProductService`.
+- **Deployment Note:** Uploaded product images live on the web root filesystem (`wwwroot/img/products/`), so hosting deployments must preserve that directory (see [Deployment Guide](../../../Deployment.md)).
+
+---
+
+## Database Interactions & Related Tests
+
+- **Database Tables:** `Products`, `Stocks`, `Brands`, `Categories`, `AdminActivities`.
+- **Related Tests:** `LushThreads.Tests/Services/ProductServiceTests.cs` and `LushThreads.Tests/Integration/ProductImageRegressionTests.cs`.

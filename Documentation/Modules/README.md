@@ -1,120 +1,92 @@
 # LushThreads Documentation — Modules
 
-Per-controller, layer-by-layer, source-verified documentation for the **LushThreads** solution (`LushThreads.sln`, 6 projects). Every claim in this suite was verified directly against source files (`file.cs:line` citations), Razor views, JavaScript/CSS assets, and executed tests — no assumptions, no pattern-guessing.
+Per-controller, layer-by-layer, source-verified documentation for the **LushThreads** solution (`LushThreads.sln`, 6 projects, `.NET 10.0`). Every module guide explains responsibilities, dependencies, request flows, business rules, security controls, design patterns, and automated test coverage for technical study and interview preparation.
 
 ---
 
 ## Structure
 
-```
+```text
 Documentation/
+├── Architecture.md                         # Clean Architecture, Mermaid diagrams, OTP, OAuth, Stripe & DB integrity
+├── Deployment.md                           # Configuration reference, Otp:SecretKey, MonsterASP & Stripe webhook guide
 ├── assets/
 │   └── lushthreads_readme_banner.jpg       # Repository showcase banner
 └── Modules/
     ├── README.md                           # This master index
     ├── MVC/
-    │   ├── Customer/                       # 6 controllers — Areas/Customer/Controllers/
-    │   │   ├── AccountController.md        # 469 lines — Auth, 2FA, OTP, Popup OAuth
-    │   │   ├── BaseController.md           #  93 lines — Email check, DeviceToken, IP helpers
-    │   │   ├── CartController.md           # 269 lines — Cart CRUD, totals, Stripe/COD checkout
-    │   │   ├── HomeController.md           # 295 lines — Home, 18/page Shop, Quick View, Search, Error
-    │   │   ├── ProfileController.md        # 545 lines — Profile, Security, Devices, Orders, Cancel
-    │   │   └── SettingController.md        # 260 lines — Preferences & dual shipping addresses
+    │   ├── Customer/                       # 7 controllers — Areas/Customer/Controllers/
+    │   │   ├── AccountController.md        # Auth, 2FA, OTP, Forgot/Reset Password, Popup OAuth (Google/Facebook)
+    │   │   ├── BaseController.md           # Verified email check, DeviceToken cookie, IP & client info helpers
+    │   │   ├── CartController.md           # Cart CRUD, OrderPricingCalculator, COD & Stripe Hosted Checkout
+    │   │   ├── HomeController.md           # Home, 18/page Shop, Quick View, Category/Brand, Search, Error
+    │   │   ├── ProfileController.md        # Profile, Security, Devices, Orders, Customer Cancellation
+    │   │   ├── SettingController.md        # Preferences & dual shipping addresses
+    │   │   └── StripeWebhookController.md  # POST /api/webhooks/stripe signature-verified payment recovery
     │   ├── Admin/                          # 7 controllers — Areas/Admin/Controllers/
-    │   │   ├── ActivityController.md       #  61 lines — Admin audit feed
-    │   │   ├── AnalyticsController.md      # 101 lines — Landing hub, User/Order/Product dashboards + stubs
-    │   │   ├── BrandController.md          # 140 lines — Brand CRUD
-    │   │   ├── CategoryController.md       # 144 lines — Self-referencing Category CRUD
-    │   │   ├── OrderController.md          # 247 lines — Order lifecycle, tracking & Stripe refunds
-    │   │   ├── ProductController.md        # 167 lines — Product CRUD, cropped upload & Stocks matrix
-    │   │   └── UserController.md           # 150 lines — User list, role edit, delete & 10-day lockout
-    │   ├── DomainEntities.md               # 12 persisted entities + ErrorViewModel + SD constants
-    │   ├── Repositories.md                 # ApplicationDbContext, Repository<T>, 13 repos, DbInitializer, CatalogSeeder
-    │   ├── ApplicationServices.md          # 17 services, 14 repo interfaces, ServiceContainer DI
-    │   ├── Common.md                       # All 42 ViewModels, 5 JS helpers, 3 CSS files, Area layouts
-    │   └── Program.md                      # Program.cs, 3 DI containers, middleware order, user-secrets schema
+    │   │   ├── ActivityController.md       # Admin audit feed
+    │   │   ├── AnalyticsController.md      # Admin landing hub, User/Order/Product/Marketing/Financial dashboards
+    │   │   ├── BrandController.md          # Brand CRUD
+    │   │   ├── CategoryController.md       # Self-referencing Category CRUD
+    │   │   ├── OrderController.md          # Order lifecycle, tracking, Stripe refunds & RetryRefund
+    │   │   ├── ProductController.md        # Product CRUD, SkiaSharp cropped upload & Stocks matrix
+    │   │   └── UserController.md           # User list, role edit, delete & lockout (with Demo Admin protection)
+    │   ├── DomainEntities.md               # 13 persisted entities + ErrorViewModel + SD & DemoAccountPolicy
+    │   ├── Repositories.md                 # ApplicationDbContext, Repository<T>, 14 repo classes, DbInitializer, CatalogSeeder
+    │   ├── ApplicationServices.md          # 18 Application services, contracts, ServiceContainer DI
+    │   ├── Common.md                       # ViewModels, 16 JS modules, 12 CSS files (Tailwind v3), Area layouts & modals
+    │   └── Program.md                      # Program.cs, 3 DI containers, middleware pipeline, cookies, rate limiting
     ├── Seeder.md                           # LushThreads.Seeder — SeedEngine, 5 seeders, proportional targets
-    └── Tests.md                            # LushThreads.Tests — 55 [Fact] tests across 23 files + coverage
+    └── Tests.md                            # LushThreads.Tests — 181 passing tests across 39 files
 ```
 
-**Total: 21 module documentation files + 1 banner asset.**
-
 ---
 
-## MVC — Customer Area (6 Controllers · 1,931 Source Lines)
+## MVC — Customer Area (7 Controllers)
 
-| Controller | Actions | Base Class | Auth Guard | Anti-Forgery Coverage | Module Doc |
+| Controller | Actions | Base Class | Auth Guard | Anti-Forgery Protection | Module Doc |
 |---|---:|---|---|---|---|
-| `AccountController` | 17 | `BaseController` | `[AllowAnonymous]` | ✅ 100% of POSTs (+ `"auth"` RL on 5 endpoints) | [`MVC/Customer/AccountController.md`](./MVC/Customer/AccountController.md) |
-| `BaseController` | 0 (3 helpers) | `Controller` | — | — | [`MVC/Customer/BaseController.md`](./MVC/Customer/BaseController.md) |
-| `CartController` | 11 | `BaseController` | `[Authorize]` | ❌ 0 / 8 POSTs (`SummaryPOST`, cart/payment AJAX) | [`MVC/Customer/CartController.md`](./MVC/Customer/CartController.md) |
-| `HomeController` | 12 | `Controller` | Public `GET` | — (all read-only `GET`) | [`MVC/Customer/HomeController.md`](./MVC/Customer/HomeController.md) |
-| `ProfileController` | 21 | `BaseController` | `[Authorize]` | ⚠️ 6 / 14 POSTs (`Update*`, `Verify2FA*`, `Resend2FA*` unprotected) | [`MVC/Customer/ProfileController.md`](./MVC/Customer/ProfileController.md) |
-| `SettingController` | 12 | `BaseController` | `[Authorize]` | ⚠️ 4 / 8 POSTs (`Change*` unprotected; `Address` POSTs accept `userId`) | [`MVC/Customer/SettingController.md`](./MVC/Customer/SettingController.md) |
+| `AccountController` | 21 | `BaseController` | `[AllowAnonymous]` (except `Logout`) | Global `AutoValidateAntiforgeryToken` (+ `"auth"` rate limiter) | [`MVC/Customer/AccountController.md`](./MVC/Customer/AccountController.md) |
+| `BaseController` | 0 (helpers) | `Controller` | — | — | [`MVC/Customer/BaseController.md`](./MVC/Customer/BaseController.md) |
+| `CartController` | 11 | `BaseController` | `[Authorize]` | Global `AutoValidateAntiforgeryToken` | [`MVC/Customer/CartController.md`](./MVC/Customer/CartController.md) |
+| `HomeController` | 12 | `Controller` | Public `GET` | — (read-only `GET`) | [`MVC/Customer/HomeController.md`](./MVC/Customer/HomeController.md) |
+| `ProfileController` | 24 | `BaseController` | `[Authorize]` | Global `AutoValidateAntiforgeryToken` | [`MVC/Customer/ProfileController.md`](./MVC/Customer/ProfileController.md) |
+| `SettingController` | 12 | `BaseController` | `[Authorize]` | Global `AutoValidateAntiforgeryToken` (`GetUserId(User)` enforced) | [`MVC/Customer/SettingController.md`](./MVC/Customer/SettingController.md) |
+| `StripeWebhookController` | 1 | `ControllerBase` | `[AllowAnonymous]` | `[IgnoreAntiforgeryToken]` (verified via `Stripe-Signature`) | [`MVC/Customer/StripeWebhookController.md`](./MVC/Customer/StripeWebhookController.md) |
 
 ---
 
-## MVC — Admin Area (7 Controllers · 1,010 Source Lines)
+## MVC — Admin Area (7 Controllers)
 
-| Controller | Actions | Auth Guard | Anti-Forgery / Mutation Status | Highlights & Findings | Module Doc |
+| Controller | Actions | Auth Guard | Anti-Forgery & Mutation Guard | Highlights | Module Doc |
 |---|---:|---|---|---|---|
 | `ActivityController` | 1 | `[Authorize(Roles = SD.Admin)]` | Read-only `GET` | Chronological `AdminActivity` viewer | [`MVC/Admin/ActivityController.md`](./MVC/Admin/ActivityController.md) |
-| `AnalyticsController` | 9 | `[Authorize(Roles = SD.Admin)]` | Read-only `GET` | Admin landing target; 3 live dashboards + 3 static stubs | [`MVC/Admin/AnalyticsController.md`](./MVC/Admin/AnalyticsController.md) |
-| `BrandController` | 4 | `[Authorize(Roles = SD.Admin)]` | ⚠️ `Upsert` POST ✅ / `Delete` is `GET` ❌ | Brand CRUD with `AdminActivity` logging | [`MVC/Admin/BrandController.md`](./MVC/Admin/BrandController.md) |
-| `CategoryController` | 4 | `[Authorize(Roles = SD.Admin)]` | ⚠️ `Upsert` POST ✅ / `Delete` is `GET` ❌ | Missing `ModelState.IsValid` & `ViewBag` repopulation in `catch` | [`MVC/Admin/CategoryController.md`](./MVC/Admin/CategoryController.md) |
-| `OrderController` | 10 | `[Authorize(Roles = SD.Admin)]` | ⚠️ 6 / 8 POSTs ✅ (`UpdateCustomerInfo`, `UpdateShippingInfo` ❌) | Fulfillment state machine + Stripe refunds + MailKit alerts | [`MVC/Admin/OrderController.md`](./MVC/Admin/OrderController.md) |
-| `ProductController` | 5 | `[Authorize(Roles = SD.Admin)]` | ⚠️ `Upsert`, `MakeFeatured` ✅ / `Delete` is `GET` ❌ | Base64 cropped / `IFormFile` upload + `Stocks` matrix | [`MVC/Admin/ProductController.md`](./MVC/Admin/ProductController.md) |
-| `UserController` | 5 | `[Authorize(Roles = SD.Admin)]` | ⚠️ `Edit`, `Delete` ✅ / `LockUnlock` is `GET` ❌ | Batch `GetUserRolesMapAsync`, delete devices, 10-day lockout | [`MVC/Admin/UserController.md`](./MVC/Admin/UserController.md) |
+| `AnalyticsController` | 9 | `[Authorize(Roles = SD.Admin)]` | Read-only `GET` | Admin landing (`/orders` `DayOfWeek` projection fixed) + Chart.js dashboards | [`MVC/Admin/AnalyticsController.md`](./MVC/Admin/AnalyticsController.md) |
+| `BrandController` | 4 | `[Authorize(Roles = SD.Admin)]` | `[HttpPost]` + Global Anti-Forgery | Brand CRUD with `AdminActivity` logging | [`MVC/Admin/BrandController.md`](./MVC/Admin/BrandController.md) |
+| `CategoryController` | 4 | `[Authorize(Roles = SD.Admin)]` | `[HttpPost]` + Global Anti-Forgery | Self-referencing Category CRUD with parent/child guards | [`MVC/Admin/CategoryController.md`](./MVC/Admin/CategoryController.md) |
+| `OrderController` | 11 | `[Authorize(Roles = SD.Admin)]` | `[HttpPost]` + Global Anti-Forgery | Fulfillment transitions, Stripe refunds & `RetryRefund` | [`MVC/Admin/OrderController.md`](./MVC/Admin/OrderController.md) |
+| `ProductController` | 5 | `[Authorize(Roles = SD.Admin)]` | `[HttpPost]` + Global Anti-Forgery | SkiaSharp image validation/storage + `Stocks` matrix | [`MVC/Admin/ProductController.md`](./MVC/Admin/ProductController.md) |
+| `UserController` | 5 | `[Authorize(Roles = SD.Admin)]` | `[HttpPost]` + Global Anti-Forgery | Single-query `GetUserRolesMapAsync`, lockout, `DemoAccountPolicy` | [`MVC/Admin/UserController.md`](./MVC/Admin/UserController.md) |
 
 ---
 
-## Clean Architecture Layers, Tooling & Quality (7 Files)
+## Clean Architecture Layers, Tooling & Quality (8 Files)
 
 | Document | Scope Covered | Module Doc |
 |---|---|---|
-| Domain Model | All **12 EF Core entities**, `ErrorViewModel`, `SD` constants, ER diagram, data annotations & typos (`Entites`, `PaymentMehtod`) | [`MVC/DomainEntities.md`](./MVC/DomainEntities.md) |
-| Persistence & Seed | `ApplicationDbContext`, generic `Repository<T>`, **13 repositories**, `RoleRepository.GetUserRolesMapAsync`, `DbInitializer`, `CatalogSeeder`, MailKit `EmailSender` | [`MVC/Repositories.md`](./MVC/Repositories.md) |
-| Business Logic | **17 Application services**, method-by-method signatures & `:line` table, `ServiceContainer` DI | [`MVC/ApplicationServices.md`](./MVC/ApplicationServices.md) |
-| UI & Contracts | All **42 ViewModels**, 5 JS files (`external-login-popup.js`, `login.js`, etc.), 3 CSS stylesheets, layouts, `.shop-grid` | [`MVC/Common.md`](./MVC/Common.md) |
-| Host & Pipeline | `Program.cs`, 3 DI containers, middleware order, security headers, hardened sessions, `"auth"` rate limiter, `user-secrets` | [`MVC/Program.md`](./MVC/Program.md) |
-| CLI Seeder | `LushThreads.Seeder`: `SeedEngine`, `--users`/`--products`/`--orders`, proportional formulas, 12-table pipeline | [`Seeder.md`](./Seeder.md) |
-| Test Suite | `LushThreads.Tests`: **55 `[Fact]` tests** across 23 files (`xUnit`, `Moq`, `EF Core InMemory`), XPlat coverage metrics | [`Tests.md`](./Tests.md) |
+| Domain Model | 13 persisted entities (`OtpVerification` added), `ErrorViewModel`, `SD`, `DemoAccountPolicy` | [`MVC/DomainEntities.md`](./MVC/DomainEntities.md) |
+| Persistence & Seed | `ApplicationDbContext`, `Repository<T>`, 14 specialized repos, `AppTransactionManager`, `DbInitializer`, `CatalogSeeder` | [`MVC/Repositories.md`](./MVC/Repositories.md) |
+| Business Logic | 18 Application services, gateway/storage abstractions, `OrderPricingCalculator`, `SafeBusinessError`, `ServiceContainer` | [`MVC/ApplicationServices.md`](./MVC/ApplicationServices.md) |
+| UI & Contracts | ViewModels, 16 JS modules (`storefront-modals.js`, `external-login-popup.js`), 12 CSS files (compiled Tailwind v3) | [`MVC/Common.md`](./MVC/Common.md) |
+| Host & Pipeline | `Program.cs`, 3 DI containers, `PublicBaseUrlResolver`, `ConfigureApplicationCookie`, `"auth"` rate limiter | [`MVC/Program.md`](./MVC/Program.md) |
+| CLI Seeder | `LushThreads.Seeder`: `SeedEngine`, `--users`/`--products`/`--orders`, proportional targets | [`Seeder.md`](./Seeder.md) |
+| Test Suite | `LushThreads.Tests`: **181 passing tests** across 39 files (`xUnit`, `Moq`, LocalDB concurrency, `WebApplicationFactory`) | [`Tests.md`](./Tests.md) |
 
 ---
 
-## Cross-Cutting Findings (Verified Against Source)
+## Current Limitations & Architectural Notes
 
-### 1. Security & Anti-Forgery Gaps
-1. **Unprotected State-Changing POST Endpoints (Missing `[ValidateAntiForgeryToken]`):**
-   - `CartController`: `SummaryPOST`, `AddToCart`, `RemoveFromCart`, `IncreaseQuantity`, `DecreaseQuantity`, `ClearCart`, `UpdateSize`, `ChangePayment` (`CartController.cs:102-238`).
-   - `OrderController`: `UpdateCustomerInfo` (`:59-60`), `UpdateShippingInfo` (`:82-83`).
-   - `ProfileController`: `UpdateName`, `UpdateEmail`, `UpdatePhone`, `UpdateAddress`, `UpdatePostalCode`, `UpdateCountry`, `Verify2FACode`, `Resend2FACode` (`ProfileController.cs:77-403`).
-   - `SettingController`: `ChangeLanguage`, `ChangeCurrency`, `ChangePayment`, `ChangePreferredCarriers` (`SettingController.cs:60-128`).
-2. **HTTP `GET` State Mutations in Admin Controllers:**
-   - `BrandController.Delete(int id)` (`:119`), `CategoryController.Delete(int id)` (`:123`), `ProductController.Delete(int id)` (`:120`), and `UserController.LockUnlock(string userId)` (`:117`) are decorated as `GET` actions rather than `[HttpPost] [ValidateAntiForgeryToken]`.
-3. **IDOR Parameter Trust in `SettingController`:**
-   - `UpdatePrimaryAddress(string userId, ...)`, `UpdateSecondaryAddress`, `SetPrimaryAddress`, and `DeleteSecondaryAddress` (`SettingController.cs:151-217`) bind `userId` from form parameters instead of ignoring caller input and enforcing `_userManager.GetUserId(User)`.
-4. **Weak OTP RNG in `AccountService`:**
-   - `AccountService.GenerateRandomCode()` (`AccountService.cs:76`) uses `System.Random` (`new Random().Next(100000, 999999)`), unlike `ProfileService.GenerateSecureCode()` (`ProfileService.cs:483`).
-
-### 2. Known Bugs & Stubbed Views
-- **Dead Redirect on `ProfileController.Index` (`ProfileController.cs:64-69`):** Redirects to `"Edit"`, an action that does not exist on `ProfileController`.
-- **Missing Validation in Admin `Upsert` POSTs:**
-  - `CategoryController.Upsert` POST (`:85-116`) skips `ModelState.IsValid` and omits repopulating `ViewBag.MainCategories` inside its `catch` block.
-  - `ProductController.Upsert` POST (`:74-115`) skips `ModelState.IsValid` prior to calling `UpsertProductAsync`.
-- **Three Static Analytics Dashboards (`AnalyticsController.cs:84-99`):** `MarketingDashboard`, `FinancialDashboard`, and `ReportsDashboard` return static Razor views without backend queries.
-- **View Casing Mismatch on Case-Sensitive Hosts:** Storefront view file `Areas/Customer/Views/Home/shop.cshtml` is lowercase while `HomeController.Shop` uses PascalCase (`HomeController.cs:92`).
-
-### 3. Naming, Architecture & Audit Notes
-- **Namespace/Directory Typo:** `LushThreads.Domain/Entites/` instead of `Entities`.
-- **Property Typos:** `ApplicationUser.PaymentMehtod` (`ApplicationUser.cs:30`), lowercase `Product.brand_Id` (`Product.cs:60`), lowercase `OrderDetail.price` (`OrderDetail.cs:27`).
-- **Audit Log Cross-Pollution:** `SettingService.UpdateUserPropertyAsync` (`SettingService.cs:48`) writes customer preference updates to `AdminActivity` rather than `SecurityActivity`.
-- **Duplicated Helpers:** `CartController.CalculateOrderTotals` (`:258`) duplicates `CartService.CalculateOrderTotals` (`:59`); `BaseController.IsValidEmail` (`:29`) duplicates `ProfileService.IsValidEmail` (`:469`).
-
----
-
-## Documentation Conventions
-
-- One Markdown file per controller (`<ControllerName>.md`) split by Area (`MVC/Customer/` and `MVC/Admin/`).
-- Standard controller section order: **Overview → Module Architecture → Folder Structure → Database Design → Internal Workflows (Mermaid) → Data Flow Analysis → Controllers & Endpoints → Frontend Integration → Business Rules → Security Analysis → Hidden Behaviors & Technical Notes → Configuration → Change Log**.
-- Every method citation, endpoint route, ViewModel field, and security observation is backed by its verified file path and line number.
+1. **Legacy Entity Naming Preserved for EF Compatibility:** `LushThreads.Domain/Entites/` folder name, `ApplicationUser.PaymentMehtod`, `Product.brand_Id`, and `OrderDetail.price` are intentionally preserved to avoid breaking existing database mappings and Razor bindings.
+2. **Stripe Test Mode:** Payment processing and webhook verification target Stripe Test Mode (`sk_test_` / `pk_test_` / `whsec_`).
+3. **Unused OAuth Keys in Schema:** `appsettings.json` includes placeholder `Microsoft` keys, while only Google and Facebook OAuth are registered in `PresentationContainer.cs`.
+4. **Live Provider Verification:** Automated tests mock Stripe/SMTP/OAuth; live provider delivery is verified manually against the hosted environment (`https://lushthreads.runasp.net/`).

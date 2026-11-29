@@ -4,11 +4,7 @@
 
 ## Overview
 
-### Purpose
-Reference for the automated test suite (`LushThreads.Tests`), covering the 5 source projects (`Domain`, `Application` (all 17 services), `Infrastructure` (repositories & `CatalogSeeder`), `Web` (controllers), and `Seeder`) inside the 6-project `LushThreads.sln`.
-
-### Business Objective
-Provide a fast (<1s), self-contained regression gate verifying business logic, Clean Architecture boundaries, EF Core repository behavior, and MVC controller routing without requiring a live SQL Server instance, Stripe API, or SMTP server.
+`LushThreads.Tests` is the automated verification suite covering all five source projects (`Domain`, `Application`, `Infrastructure`, `Web`, `Seeder`) plus Clean Architecture dependency rules, SQL Server LocalDB concurrency/constraints, Stripe webhook recovery, and `WebApplicationFactory` integration tests.
 
 ---
 
@@ -17,87 +13,50 @@ Provide a fast (<1s), self-contained regression gate verifying business logic, C
 | Aspect | Value |
 |---|---|
 | Target Framework | `net10.0` |
-| Test Framework | **xUnit** (`[Fact]` × 55) |
+| Test Framework | **xUnit `2.5.3`** (`181` passing tests across `39` test files) |
 | Mocking | **Moq `4.21.0`** |
-| In-Memory Database | **Microsoft.EntityFrameworkCore.InMemory `10.0.15`** |
-| Project References | `Domain`, `Application`, `Infrastructure`, `Web`, `Seeder` |
+| Integration Hosts | `Microsoft.AspNetCore.Mvc.Testing 10.0.15` (`WebApplicationFactory`) |
+| Databases | `Microsoft.EntityFrameworkCore.InMemory 10.0.15` + isolated **SQL Server LocalDB** (`(localdb)\MSSQLLocalDB`) |
 
-**Run Commands:**
+**Verification Commands:**
 ```bash
-# Run all 55 tests
-dotnet test LushThreads.Tests/LushThreads.Tests.csproj -c Release
-
-# Run with XPlat Code Coverage
-dotnet test LushThreads.Tests/LushThreads.Tests.csproj -c Release --collect:"XPlat Code Coverage"
+dotnet build LushThreads.sln -c Release --no-incremental
+dotnet test LushThreads.Tests/LushThreads.Tests.csproj -c Release --no-build
 ```
 
 ---
 
-## Coverage Map (23 Files, 55 Tests)
+## Test Suite Breakdown (`39` Files, `181` Passing Tests)
 
-### 1. Domain Layer (`DomainTests.cs` — 4 tests)
-- `Product.IsNewArrival` default 30-day window & custom `NewArrivalDurationDays` override.
-- `CartItem.Total` computed subtotal (`Quantity * Product.Product_Price`).
-- `SD` role and order status constants.
+### 1. Architecture & Domain
+- `ArchitectureTests.cs`: Enforces Clean Architecture dependency direction (`Domain` has zero ASP.NET/EF/Stripe/SkiaSharp refs; `Application` has zero HTTP/Stripe/SkiaSharp/Infrastructure refs).
+- `DomainTests.cs`: Verifies `Product.IsNewArrival`, `CartItem.Total`, `SD`, and `DemoAccountPolicy` constants.
 
-### 2. Application Layer — All 17 Services (42 tests across 17 files)
+### 2. Application Services (`18` Service Test Files)
+Covers all 18 services (`AccountServiceTests`, `AdminActivityServiceTests`, `BrandServiceTests`, `CartServiceTests`, `CategoryServiceTests`, `DeviceTrackingServiceTests`, `EmailTemplateServiceTests`, `HomeServiceTests`, `IpLocationServiceTests`, `OrderAnalyticsServiceTests`, `OrderServiceTests`, `OtpServiceTests`, `ProductAnalyticsServiceTests`, `ProductServiceTests`, `ProfileServiceTests`, `SettingServiceTests`, `UserAnalyticsServiceTests`, `UserServiceTests`).
 
-| Test File | Tests | Verified Behaviors |
-|---|---|---|
-| `AccountServiceTests.cs` | 3 | Login missing-user failure, `RegisterUserAsync` (`UserName = Email`, allows duplicate `Name`), external login `remoteError` handling |
-| `AdminActivityServiceTests.cs` | 2 | `LogActivityAsync` persistence, `DeleteOldActivitiesAsync` cutoff deletion count |
-| `BrandServiceTests.cs` | 3 | `GetAllBrandsAsync`, `GetBrandByIdAsync` null check, `CreateBrandAsync` + admin activity logging |
-| `CartServiceTests.cs` | 5 | `AddToCartAsync` insufficient stock failure & valid insert, `DecreaseQuantityAsync` deletion at qty=1, `UpdateSizeAsync` invalid size guard, `ClearCartAsync` |
-| `CategoryServiceTests.cs` | 3 | `GetAllCategoriesAsync`, `GetCategoryByIdAsync`, `GetMainCategoriesAsync` top-level filter |
-| `DeviceTrackingServiceTests.cs` | 2 | `GetClientIpAddress` (`X-Forwarded-For` priority), `TrackUserDeviceAsync` new device + security log |
-| `EmailTemplateServiceTests.cs` | 2 | `GenerateEmailConfirmationEmail` & `GetOrderShippedEmail` HTML content |
-| `HomeServiceTests.cs` | 2 | `GetHomeViewModelAsync` featured + new arrivals mapping, `GetShopProductsAsync` pagination |
-| `IpLocationServiceTests.cs` | 2 | Localhost fallback & mocked HTTP JSON parsing (`Cairo, Egypt`) |
-| `OrderAnalyticsServiceTests.cs` | 2 | `GetOrderStatusData` bucket mapping, `GetRevenueTrendData` label/revenue projection |
-| `OrderServiceTests.cs` | 4 | `GetAllOrdersAsync`, `ApproveOrderAsync` status/payment update + audit log, `ShipOrderAsync` invalid state exception, `DeliverOrderAsync` |
-| `ProductAnalyticsServiceTests.cs` | 1 | `GetProductAnalytics` key metrics, low-stock count & top-selling product |
-| `ProductServiceTests.cs` | 2 | `ToggleFeaturedAsync`, `GetProductByIdAsync` null check |
-| `ProfileServiceTests.cs` | 3 | `IsValidEmail`, `VerifyEmailCodeAsync`, `VerifyAndEnable2FAAsync` expiry check |
-| `SettingServiceTests.cs` | 2 | `ChangeLanguageAsync`, `ChangeCurrencyAsync` missing user failure |
-| `UserAnalyticsServiceTests.cs` | 1 | `GetUserGrowthData` timeline alignment |
-| `UserServiceTests.cs` | 2 | `GetAllUsersAsync` single-query role mapping (`GetUserRolesMapAsync`), `LockUnlockUserAsync` |
+### 3. Security, Concurrency & Phase Verification Suites
+- `Phase1SecurityUnitTests.cs`: Demo Admin protection, account lockout, and role/privilege guards.
+- `Phase2PaymentAndOrderUnitTests.cs`: `OrderPricingCalculator`, minor-unit conversion, idempotent Stripe session/refund handling, and `OrderStatusTransitions`.
+- `Phase3DatabaseIntegrityTests.cs` & `Phase3PerformanceBenchmarkTests.cs`: EF Core constraints, unique indexes, and query projection checks.
+- `Phase4VerificationTests.cs`: `PublicBaseUrlResolver` host-header spoofing defense and architecture boundary checks.
+- `Phase5VerificationTests.cs`: `SafeBusinessError` filtering and safe controller error masking.
+- `Phase6FrontendTests.cs`: Compiled `tailwind.output.css`, SRI asset checks, `storefront-modals.js` backslash normalization (`normalizeSafeImageUrl`), and `/img/placeholder.svg`.
 
-### 3. Infrastructure Layer (`InfrastructureTests.cs` — 3 tests, EF Core InMemory)
-- `BrandRepository_CrudOperationsWork`: Full Create/Get/Update/Delete cycle against `ApplicationDbContext`.
-- `RoleRepository_GetUserRolesMapAsync_ReturnsExpectedRoles`: Verifies single-query `UserRoles ⋈ Roles` join.
-- `CatalogSeeder_SeedsCatalogFromJson_WhenEmpty`: Verifies `catalog.json` deserialization & 2-pass category seeding into EF InMemory.
+### 4. Stripe Webhook, Payment Safety & External Auth Persistence
+- `StripeWebhookTests.cs`: `StripeWebhookVerifier` HMAC-SHA256 signature validation (valid, missing, invalid, expired), HTTP status mapping (`200`, `400`, `503`), unpaid/unsupported event handling, mismatched currency/amount/metadata/`SessionId`, duplicate delivery, and transient DB failure + retry.
+- `SqlServerWebhookConcurrencyTests.cs`: Isolated SQL Server LocalDB tests for concurrent duplicate webhooks, concurrent browser + webhook confirmation, insufficient inventory compensating refund, and `OrderRepository.GetSalesByDayOfWeekAsync` relational regression.
+- `PaymentSafetyRegressionTests.cs`: Isolated SQL Server LocalDB + `WebApplicationFactory` tests for valid paid webhook after local cancellation, invalid binding on cancelled order, concurrent late webhooks, `TemporaryRefundFailure -> RefundFailed -> RetryRefundAsync -> Refunded`, `RefundPending` recovery, concurrent refund retries, unpersisted-`SessionId` `503` -> retry `200`, and `RetryRefund` admin auth + antiforgery enforcement.
+- `ExternalLoginPersistenceTests.cs`: Google/Facebook/Microsoft `RememberMe` persistence across existing linked users, first-time email linking, newly created external users, non-bypassed 2FA, `AuthenticationProperties.IsPersistent`, and `.AspNetCore.Identity.Application` cookie `expires=` verification.
 
-### 4. Presentation / Web Controllers (`AccountControllerTests.cs` + `WebControllerTests.cs` — 6 tests)
-- `AccountControllerTests`: Admin login redirects to `/Admin/Analytics`, regular user redirects to `/`, `ExternalLoginCallback` with `isPopup: true` returns `text/html` `postMessage` script.
-- `WebControllerTests`: `HomeController.About`, `HomeController.Shop` (`pageSize = 18`), `BrandController.Index`.
-
-### 5. Seeder Layer (`SeederTests.cs` — 1 test)
-- `SeedOptions_FromUserCount_ComputesProportionalTargets` (verifies `2000 → 300/1500/1600/700/800`).
-
-### 6. Shared Helpers (`TestHelpers.cs`)
-- `CreateUserManagerMock()`, `CreateRoleManagerMock()`, `CreateSignInManagerMock(UserManager)`.
+### 5. Integration, Infrastructure & Seeder
+- `SecurityIntegrationTests.cs` & `StabilizationCoverageTests.cs`: `WebApplicationFactory` tests for antiforgery enforcement, admin authorization, `/Customer/Account/Login` redirect (`ConfigureApplicationCookie`), and `/api/webhooks/stripe` anonymous signature validation.
+- `SqlServerOrderConcurrencyTests.cs` & `SqlServerOtpIntegrationTests.cs`: Isolated SQL Server LocalDB atomic stock deduction, `RowVersion`, and HMAC-SHA256 `OtpVerification` persistence.
+- `InfrastructureTests.cs`, `AccountControllerTests.cs`, `WebControllerTests.cs`, `SeederTests.cs`.
 
 ---
 
-## Verified Test & Coverage Results
+## Verified Execution Results & Scope Boundaries
 
-- **Latest Run:** `Passed: 55, Failed: 0, Skipped: 0, Total: 55` (Duration: **806 ms**).
-- **XPlat Code Coverage (`coverlet`):**
-  - `LushThreads.Domain`: **52.6%**
-  - `LushThreads.Application`: **26.7%**
-  - `LushThreads.Web`: **4.6%** (includes Razor `.cshtml` compiled lines)
-  - `LushThreads.Seeder`: **3.2%**
-  - `LushThreads.Infrastructure`: **1.9%** (includes generated EF Core migration designer files)
-
----
-
-## Technical Notes
-
-1. **No Live Dependencies:** Tests mock `UserManager`, `SignInManager`, `RoleManager`, `IHttpClientFactory`, `IEmailSender`, and repositories; EF Core InMemory tests `ApplicationDbContext` queries without touching SQL Server.
-2. **InMemory Semantics:** EF Core InMemory does not enforce SQL Server foreign-key constraints or `IDENTITY_INSERT` rules, so SQL-specific behavior should still be verified manually against SQL Server.
-
----
-
-## Change Log
-
-**Current functionality (verified):** 55 passing tests across 23 files covering all 5 source projects (`Domain`, `Application`, `Infrastructure`, `Web`, `Seeder`) in `LushThreads.sln`.
+- **Latest Release Run:** `Passed: 181, Failed: 0, Skipped: 0, Total: 181` (`0` compiler warnings, `0` errors).
+- **Important Distinction:** Unit and `WebApplicationFactory` tests mock external Stripe HTTP calls, SMTP (`IEmailSender`), and external OAuth callbacks. Live provider round-trips must be verified manually against real credentials/Stripe CLI.
