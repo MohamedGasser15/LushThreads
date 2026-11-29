@@ -1,11 +1,10 @@
 using LushThreads.Application.Interfaces;
 using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Application.Services;
+using LushThreads.Application.ViewModels.Common;
 using LushThreads.Domain.Entites;
-using Microsoft.AspNetCore.Http;
 using Moq;
 using System.Linq.Expressions;
-using System.Net;
 
 namespace LushThreads.Tests
 {
@@ -22,31 +21,29 @@ namespace LushThreads.Tests
         }
 
         [Fact]
-        public void GetClientIpAddress_PrefersXForwardedForHeader()
+        public void NormalizeIpAddress_NormalizesLoopbackAndInvalidValues()
         {
-            var context = new DefaultHttpContext();
-            context.Request.Headers["X-Forwarded-For"] = "41.10.20.30, 10.0.0.1";
-            context.Connection.RemoteIpAddress = IPAddress.Loopback;
-
-            var ip = _sut.GetClientIpAddress(context);
-
-            Assert.Equal("41.10.20.30", ip);
+            Assert.Equal("127.0.0.1", _sut.NormalizeIpAddress("::1"));
+            Assert.Equal("203.0.113.5", _sut.NormalizeIpAddress("::ffff:203.0.113.5"));
+            Assert.Equal("Unknown", _sut.NormalizeIpAddress(null));
+            Assert.Equal("Unknown", _sut.NormalizeIpAddress("not-an-ip"));
         }
 
         [Fact]
         public async Task TrackUserDeviceAsync_CreatesNewDevice_WhenTokenNotFound()
         {
             var user = new ApplicationUser { Id = "u-1" };
-            var context = new DefaultHttpContext();
-            context.Request.Headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0";
-            context.Connection.RemoteIpAddress = IPAddress.Loopback;
+            var clientInfo = new ClientRequestInfo(
+                "127.0.0.1",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0",
+                null);
 
             _ipLocationMock.Setup(x => x.GetLocationFromIpAsync(It.IsAny<string>())).ReturnsAsync("Cairo, Egypt");
             _deviceRepoMock
                 .Setup(r => r.GetAsync(It.IsAny<Expression<Func<UserDevice, bool>>>(), null, false, default))
                 .ReturnsAsync((UserDevice)null!);
 
-            var token = await _sut.TrackUserDeviceAsync(user, context, null);
+            var token = await _sut.TrackUserDeviceAsync(user, clientInfo);
 
             Assert.False(string.IsNullOrWhiteSpace(token));
             _deviceRepoMock.Verify(r => r.CreateAsync(It.Is<UserDevice>(d => d.UserId == "u-1"), default), Times.Once);

@@ -1,4 +1,5 @@
 using LushThreads.Application.Interfaces;
+using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Application.Services;
 using LushThreads.Domain.Entites;
 using Microsoft.Extensions.Logging;
@@ -27,6 +28,8 @@ namespace LushThreads.Tests
                 _detailRepoMock.Object,
                 _stockRepoMock.Object,
                 _paymentRepoMock.Object,
+                new Mock<IStripePaymentGateway>().Object,
+                new Mock<IAppTransactionManager>().Object,
                 _loggerMock.Object);
         }
 
