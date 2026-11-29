@@ -1,11 +1,14 @@
+using LushThreads.Application.Helpers;
 using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
 using LushThreads.Application.ViewModels.Cart;
 using LushThreads.Application.ViewModels.Products;
+using LushThreads.Web.Configurations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using System.Threading.Tasks;
 
 namespace LushThreads.Web.Areas.Customer.Controllers
@@ -17,24 +20,21 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         #region Fields
 
         private readonly ICartService _cartService;
+        private readonly IPublicBaseUrlResolver _publicBaseUrlResolver;
 
         #endregion
 
         #region Constructor
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="CartController"/> class.
-        /// </summary>
-        /// <param name="cartService">Service for cart operations.</param>
-        /// <param name="deviceTrackingService">Service for tracking user devices (passed to base controller).</param>
-        /// <param name="userManager">Identity user manager (passed to base controller).</param>
         public CartController(
             ICartService cartService,
+            IPublicBaseUrlResolver publicBaseUrlResolver,
             IDeviceTrackingService deviceTrackingService,
             UserManager<ApplicationUser> userManager)
             : base(userManager, deviceTrackingService)
         {
             _cartService = cartService;
+            _publicBaseUrlResolver = publicBaseUrlResolver;
         }
 
         #endregion
@@ -49,10 +49,13 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> Index()
         {
             var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return Challenge();
+
             var cartItems = await _cartService.GetCartItemsAsync(user.Id);
             ViewBag.CartCount = await _cartService.GetCartCountAsync(user.Id);
 
-            var (subtotal, shippingFee, tax, total) = CalculateOrderTotals(cartItems);
+            var totals = OrderPricingCalculator.Calculate(cartItems);
 
             var viewModel = new CartViewModel
             {
@@ -61,15 +64,15 @@ namespace LushThreads.Web.Areas.Customer.Controllers
                 {
                     OrderDate = DateTime.Now,
                     ShippingDate = DateTime.Now.AddDays(3),
-                    Subtotal = subtotal,
-                    ShippingFee = shippingFee,
-                    Tax = tax,
-                    OrderTotal = total,
+                    Subtotal = totals.Subtotal,
+                    ShippingFee = totals.ShippingFee,
+                    Tax = totals.Tax,
+                    OrderTotal = totals.Total,
                     Name = user.Name,
-                    PhoneNumber = user.PhoneNumber,
-                    StreetAddress = user.StreetAddress,
-                    Country = user.Country,
-                    PostalCode = user.PostalCode
+                    PhoneNumber = user.PhoneNumber ?? string.Empty,
+                    StreetAddress = user.StreetAddress ?? string.Empty,
+                    Country = user.Country ?? string.Empty,
+                    PostalCode = user.PostalCode ?? string.Empty
                 }
             };
 
@@ -83,13 +86,16 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> Summary()
         {
             var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return Challenge();
+
             var viewModel = await _cartService.GetCartSummaryAsync(user.Id);
 
             viewModel.OrderHeader.Name = user.Name;
-            viewModel.OrderHeader.PhoneNumber = user.PhoneNumber;
-            viewModel.OrderHeader.StreetAddress = user.StreetAddress;
-            viewModel.OrderHeader.Country = user.Country;
-            viewModel.OrderHeader.PostalCode = user.PostalCode;
+            viewModel.OrderHeader.PhoneNumber = user.PhoneNumber ?? string.Empty;
+            viewModel.OrderHeader.StreetAddress = user.StreetAddress ?? string.Empty;
+            viewModel.OrderHeader.Country = user.Country ?? string.Empty;
+            viewModel.OrderHeader.PostalCode = user.PostalCode ?? string.Empty;
             viewModel.User = user;
 
             ViewBag.CartCount = viewModel.Items.Sum(i => i.Quantity);
@@ -105,6 +111,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> SummaryPOST(CartViewModel viewModel, string selectedPaymentMethod, bool isFinalSubmission = false)
         {
             var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return Challenge();
+
             viewModel.User = user;
 
             // If not final submission and payment method selected, update user's payment method
@@ -122,7 +131,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
                 user.Id,
                 viewModel,
                 selectedPaymentMethod,
-                HttpContext.Request
+                GetTrustedBaseUrl()
             );
 
             if (!success)
@@ -144,6 +153,8 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> OrderConfirmation(int id, string session_id)
         {
             var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return Challenge();
 
             var (success, message, orderHeader, orderDetails) = await _cartService.ConfirmOrderAsync(id, session_id, user.Id);
 
@@ -169,10 +180,13 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// Adds an item to the cart via AJAX.
         /// </summary>
         [HttpPost]
-        public async Task<IActionResult> AddToCart(int productId, int quantity = 1, string size = null)
+        public async Task<IActionResult> AddToCart(int productId, int quantity = 1, string? size = null)
         {
             var user = await _userManager.GetUserAsync(User);
-            var (success, message, cartCount) = await _cartService.AddToCartAsync(user.Id, productId, quantity, size);
+            if (user == null)
+                return Json(new { success = false, message = "Unauthorized", cartCount = 0 });
+
+            var (success, message, cartCount) = await _cartService.AddToCartAsync(user.Id, productId, quantity, size!);
             return Json(new { success, message, cartCount });
         }
 
@@ -183,6 +197,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> RemoveFromCart(int id)
         {
             var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return Challenge();
+
             await _cartService.RemoveFromCartAsync(id, user.Id);
             return RedirectToAction(nameof(Index));
         }
@@ -194,6 +211,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> IncreaseQuantity(int id)
         {
             var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return Challenge();
+
             await _cartService.IncreaseQuantityAsync(id, user.Id);
             return RedirectToAction(nameof(Index));
         }
@@ -205,6 +225,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> DecreaseQuantity(int id)
         {
             var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return Challenge();
+
             await _cartService.DecreaseQuantityAsync(id, user.Id);
             return RedirectToAction(nameof(Index));
         }
@@ -216,6 +239,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> ClearCart()
         {
             var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return Challenge();
+
             await _cartService.ClearCartAsync(user.Id);
             return RedirectToAction(nameof(Index));
         }
@@ -227,6 +253,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> UpdateSize(int itemId, string size)
         {
             var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return Json(new { success = false, message = "Unauthorized" });
+
             var (success, message) = await _cartService.UpdateSizeAsync(itemId, user.Id, size);
             return Json(new { success, message });
         }
@@ -251,17 +280,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
             return RedirectToAction(nameof(Summary));
         }
 
-        #endregion
-
-        #region Private Helper
-
-        private (double Subtotal, double ShippingFee, double Tax, double Total) CalculateOrderTotals(IEnumerable<CartItem> cartItems)
+        private string GetTrustedBaseUrl()
         {
-            double subtotal = (double)cartItems.Sum(i => i.Product.Product_Price * i.Quantity);
-            double shippingFee = subtotal > 100 ? 0 : 10;
-            double tax = subtotal * 0.08;
-            double total = subtotal + shippingFee + tax;
-            return (subtotal, shippingFee, tax, total);
+            return _publicBaseUrlResolver.GetBaseUrl(Request);
         }
 
         #endregion

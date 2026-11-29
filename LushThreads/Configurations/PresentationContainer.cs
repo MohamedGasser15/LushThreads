@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,20 +23,23 @@ namespace LushThreads.Web.Configurations
         /// <returns>The updated service collection.</returns>
         public static IServiceCollection AddPresentationServices(this IServiceCollection services, IConfiguration configuration)
         {
-            // Add MVC controllers with views
-            services.AddControllersWithViews();
+            // Add MVC controllers with views and global anti-forgery validation on unsafe HTTP methods
+            services.AddControllersWithViews(options =>
+            {
+                options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+            });
 
             // Configure external authentication providers
             services.AddAuthentication()
                 .AddFacebook(facebookOptions =>
                 {
-                    facebookOptions.ClientId = configuration.GetSection("Facebook:ClientId").Value;
-                    facebookOptions.ClientSecret = configuration.GetSection("Facebook:ClientSecret").Value;
+                    facebookOptions.ClientId = configuration["Facebook:ClientId"] ?? string.Empty;
+                    facebookOptions.ClientSecret = configuration["Facebook:ClientSecret"] ?? string.Empty;
                 })
                 .AddGoogle(googleOptions =>
                 {
-                    googleOptions.ClientId = configuration.GetSection("Google:ClientId").Value;
-                    googleOptions.ClientSecret = configuration.GetSection("Google:ClientSecret").Value;
+                    googleOptions.ClientId = configuration["Google:ClientId"] ?? string.Empty;
+                    googleOptions.ClientSecret = configuration["Google:ClientSecret"] ?? string.Empty;
                 });
 
             // Add distributed memory cache and hardened session services
@@ -71,6 +75,7 @@ namespace LushThreads.Web.Configurations
             });
 
             services.AddHttpContextAccessor();
+            services.AddSingleton<IPublicBaseUrlResolver, PublicBaseUrlResolver>();
 
             return services;
         }

@@ -19,7 +19,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
 
         private readonly ILogger<HomeController> _logger;
         private readonly IHomeService _homeService;
-        private readonly IRepository<CartItem> _cartItemRepository;
+        private readonly ICartService _cartService;
 
         #endregion
 
@@ -28,11 +28,11 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public HomeController(
             ILogger<HomeController> logger,
             IHomeService homeService,
-            IRepository<CartItem> cartItemRepository)
+            ICartService cartService)
         {
             _logger = logger;
             _homeService = homeService;
-            _cartItemRepository = cartItemRepository;
+            _cartService = cartService;
         }
 
         #endregion
@@ -279,15 +279,14 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// </summary>
         private async Task<int> GetCartCountAsync()
         {
-            if (!User.Identity.IsAuthenticated)
+            if (User.Identity?.IsAuthenticated != true)
                 return 0;
 
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (userId == null)
                 return 0;
 
-            var items = await _cartItemRepository.GetAllAsync(filter: c => c.UserId == userId);
-            return items.Count;
+            return await _cartService.GetCartCountAsync(userId);
         }
 
         #endregion

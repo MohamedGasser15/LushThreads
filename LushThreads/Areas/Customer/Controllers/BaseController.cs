@@ -1,5 +1,6 @@
 ﻿using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Application.Services;
+using LushThreads.Application.ViewModels.Common;
 using LushThreads.Domain.Entites;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -64,15 +65,34 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// </summary>
         public async Task TrackUserDevice(ApplicationUser user)
         {
-            var deviceToken = Request.Cookies["DeviceToken"];
-            var newToken = await _deviceTrackingService.TrackUserDeviceAsync(user, HttpContext, deviceToken);
+            var clientInfo = GetClientRequestInfo();
+            var newToken = await _deviceTrackingService.TrackUserDeviceAsync(user, clientInfo);
+            PersistDeviceTokenCookie(newToken);
+        }
 
-            // Update cookie if a new token was generated
-            if (newToken != deviceToken)
+        /// <summary>
+        /// Extracts normalized client IP, user-agent, and device token from the current HTTP request.
+        /// </summary>
+        protected ClientRequestInfo GetClientRequestInfo()
+        {
+            var rawIp = HttpContext?.Connection.RemoteIpAddress?.ToString();
+            var normalizedIp = _deviceTrackingService.NormalizeIpAddress(rawIp);
+            var userAgent = HttpContext?.Request.Headers["User-Agent"].ToString();
+            var deviceToken = HttpContext?.Request.Cookies["DeviceToken"];
+            return new ClientRequestInfo(normalizedIp, userAgent, deviceToken);
+        }
+
+        /// <summary>
+        /// Persists a newly issued device token in a secure HTTP-only cookie.
+        /// </summary>
+        protected void PersistDeviceTokenCookie(string? newToken)
+        {
+            var existingToken = Request?.Cookies["DeviceToken"];
+            if (!string.IsNullOrWhiteSpace(newToken) && newToken != existingToken)
             {
-                Response.Cookies.Append("DeviceToken", newToken, new CookieOptions
+                Response?.Cookies.Append("DeviceToken", newToken, new CookieOptions
                 {
-                    Expires = DateTime.Now.AddDays(30),
+                    Expires = DateTimeOffset.UtcNow.AddYears(1),
                     HttpOnly = true,
                     Secure = true,
                     SameSite = SameSiteMode.Lax
@@ -85,7 +105,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// </summary>
         public string GetClientIpAddress()
         {
-            return _deviceTrackingService.GetClientIpAddress(HttpContext);
+            return _deviceTrackingService.NormalizeIpAddress(HttpContext?.Connection.RemoteIpAddress?.ToString());
         }
 
         #endregion

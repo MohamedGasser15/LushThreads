@@ -49,6 +49,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> Index()
         {
             var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var user = await _settingService.GetUserByIdAsync(userId);
             return View(user);
         }
@@ -60,6 +63,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> ChangeLanguage(string PreferredLanguage)
         {
             var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var result = await _settingService.ChangeLanguageAsync(userId, PreferredLanguage);
 
             if (result.Succeeded)
@@ -83,6 +89,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> ChangeCurrency(string Currency)
         {
             var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var result = await _settingService.ChangeCurrencyAsync(userId, Currency);
 
             if (result.Succeeded)
@@ -105,6 +114,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> ChangePayment(string PaymentMethod)
         {
             var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var result = await _settingService.ChangePaymentMethodAsync(userId, PaymentMethod);
 
             if (result.Succeeded)
@@ -127,6 +139,9 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         public async Task<IActionResult> ChangePreferredCarriers(string PreferredCarriers)
         {
             var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var result = await _settingService.ChangePreferredCarriersAsync(userId, PreferredCarriers);
 
             if (result.Succeeded)
@@ -147,8 +162,12 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// </summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdatePrimaryAddress(string userId, string addressValue)
+        public async Task<IActionResult> UpdatePrimaryAddress(string addressValue)
         {
+            var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var result = await _settingService.UpdatePrimaryAddressAsync(userId, addressValue);
 
             if (result.Succeeded)
@@ -169,8 +188,12 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// </summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateSecondaryAddress(string userId, string addressValue)
+        public async Task<IActionResult> UpdateSecondaryAddress(string addressValue)
         {
+            var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var result = await _settingService.UpdateSecondaryAddressAsync(userId, addressValue);
 
             if (result.Succeeded)
@@ -191,8 +214,12 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// </summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> SetPrimaryAddress(string userId)
+        public async Task<IActionResult> SetPrimaryAddress()
         {
+            var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var result = await _settingService.SetPrimaryAddressAsync(userId);
 
             if (result.Succeeded)
@@ -213,8 +240,12 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// </summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> DeleteSecondaryAddress(string userId)
+        public async Task<IActionResult> DeleteSecondaryAddress()
         {
+            var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
             var result = await _settingService.DeleteSecondaryAddressAsync(userId);
 
             if (result.Succeeded)

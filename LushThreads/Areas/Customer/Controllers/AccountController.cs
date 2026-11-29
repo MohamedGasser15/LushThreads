@@ -2,6 +2,7 @@ using LushThreads.Application.ServiceInterfaces;
 using LushThreads.Domain.Constants;
 using LushThreads.Domain.Entites;
 using LushThreads.Application.ViewModels.Auth;
+using LushThreads.Web.Configurations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
@@ -25,6 +26,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         private readonly ILogger<AccountController> _logger;
         private readonly IEmailSender _emailSender;
         private readonly SignInManager<ApplicationUser> _signInManager;
+        private readonly IPublicBaseUrlResolver _publicBaseUrlResolver;
 
         #endregion
 
@@ -40,6 +42,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         /// <param name="emailSender">Email sender service.</param>
         /// <param name="signInManager">Identity sign-in manager.</param>
         /// <param name="logger">Logger instance.</param>
+        /// <param name="publicBaseUrlResolver">Resolver for trusted public base URLs.</param>
         public AccountController(
             IAccountService accountService,
             IEmailTemplateService emailTemplateService,
@@ -47,7 +50,8 @@ namespace LushThreads.Web.Areas.Customer.Controllers
             UserManager<ApplicationUser> userManager,
             IEmailSender emailSender,
             SignInManager<ApplicationUser> signInManager,
-            ILogger<AccountController> logger)
+            ILogger<AccountController> logger,
+            IPublicBaseUrlResolver publicBaseUrlResolver)
             : base(userManager, deviceTrackingService)
         {
             _accountService = accountService;
@@ -55,6 +59,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
             _emailSender = emailSender;
             _signInManager = signInManager;
             _logger = logger;
+            _publicBaseUrlResolver = publicBaseUrlResolver;
         }
 
         #endregion
@@ -62,7 +67,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         #region Login
 
         [HttpGet]
-        public IActionResult Login(string returnUrl = null)
+        public IActionResult Login(string? returnUrl = null)
         {
             ViewData["ReturnUrl"] = returnUrl;
             return View();
@@ -71,7 +76,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [EnableRateLimiting("auth")]
-        public async Task<IActionResult> Login(LoginViewModel model, string returnUrl = null)
+        public async Task<IActionResult> Login(LoginViewModel model, string? returnUrl = null)
         {
             returnUrl = returnUrl ?? Url.Content("~/");
 
@@ -88,23 +93,24 @@ namespace LushThreads.Web.Areas.Customer.Controllers
 
             if (requiresTwoFactor)
             {
-                // Generate 2FA code and store in session (since service doesn't handle session)
-                var code = await _accountService.InitiateTwoFactorLoginAsync(user, model.RememberMe);
-                var verificationLink = Url.Action("Enter2FACode", "Account", null, HttpContext.Request.Scheme);
+                var verificationLink = _publicBaseUrlResolver.BuildAbsoluteUrl(Request, Url.Action("Enter2FACode", "Account"));
+                var (twoFactorSent, twoFactorError) = await _accountService.InitiateTwoFactorLoginAsync(user, verificationLink);
+                if (!twoFactorSent)
+                {
+                    TempData["ErrorMessage"] = twoFactorError ?? "Unable to send verification code.";
+                    return View(model);
+                }
 
-                // Store in session for later verification
+                // Store pending 2FA challenge user in session
                 HttpContext.Session.SetString("2FA_User", user.Id);
                 HttpContext.Session.SetString("2FA_RememberMe", model.RememberMe.ToString());
-
-                // Send email using template
-                var emailBody = _emailTemplateService.Generate2FACodeEmail(user, code, verificationLink);
-                await _emailSender.SendEmailAsync(user.Email, "Login Verification Code", emailBody);
 
                 return RedirectToAction("Enter2FACode");
             }
 
             // Regular login - sign in directly (service will handle)
-            await _accountService.TrackUserDeviceAsync(user, HttpContext);
+            var deviceToken = await _accountService.TrackUserDeviceAsync(user, GetClientRequestInfo());
+            PersistDeviceTokenCookie(deviceToken);
             await _signInManager.SignInAsync(user, model.RememberMe);
             HttpContext.Session.SetString("lang", user.PreferredLanguage ?? "en");
 
@@ -120,6 +126,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> Verify2FA(string code)
         {
             var userId = HttpContext.Session.GetString("2FA_User");
@@ -131,13 +138,15 @@ namespace LushThreads.Web.Areas.Customer.Controllers
                 return RedirectToAction("Login");
             }
 
-            var (success, errorMessage) = await _accountService.VerifyTwoFactorCodeAsync(userId, code, rememberMe, HttpContext);
+            var (success, errorMessage, deviceToken) = await _accountService.VerifyTwoFactorCodeAsync(userId, code, rememberMe, GetClientRequestInfo());
 
             if (!success)
             {
                 TempData["ErrorMessage"] = errorMessage;
                 return View("Enter2FACode");
             }
+
+            PersistDeviceTokenCookie(deviceToken);
 
             HttpContext.Session.Remove("2FA_User");
             HttpContext.Session.Remove("2FA_RememberMe");
@@ -159,7 +168,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         #region Register
 
         [HttpGet]
-        public IActionResult Register(string returnUrl = null)
+        public IActionResult Register(string? returnUrl = null)
         {
             ViewData["ReturnUrl"] = returnUrl;
             return View(new RegisterViewModel { ReturnUrl = returnUrl });
@@ -168,7 +177,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [EnableRateLimiting("auth")]
-        public async Task<IActionResult> Register(RegisterViewModel model, string returnUrl = null)
+        public async Task<IActionResult> Register(RegisterViewModel model, string? returnUrl = null)
         {
             returnUrl = returnUrl ?? Url.Content("~/");
 
@@ -179,21 +188,26 @@ namespace LushThreads.Web.Areas.Customer.Controllers
 
             if (!success)
             {
-                ModelState.AddModelError(string.Empty, errorMessage);
+                ModelState.AddModelError(string.Empty, errorMessage ?? "Registration failed.");
                 return View(model);
             }
 
             // Send verification email
-            var verificationLink = Url.Action("VerifyEmailCode", "Account", new { userId = user.Id }, HttpContext.Request.Scheme);
-            var emailBody = _emailTemplateService.GenerateEmailConfirmationEmail(user, verificationCode);
-            await _emailSender.SendEmailAsync(user.Email, "Email Confirmation Code", emailBody);
+            if (user != null && !string.IsNullOrEmpty(verificationCode))
+            {
+                var emailBody = _emailTemplateService.GenerateEmailConfirmationEmail(user, verificationCode);
+                await _emailSender.SendEmailAsync(user.Email!, "Email Confirmation Code", emailBody);
+            }
 
-            return RedirectToAction("VerifyEmailCode", new { userId = user.Id });
+            return RedirectToAction("VerifyEmailCode", new { userId = user?.Id });
         }
 
         [HttpGet]
         public async Task<IActionResult> VerifyEmailCode(string userId)
         {
+            if (string.IsNullOrWhiteSpace(userId))
+                return View("Error");
+
             var user = await _userManager.FindByIdAsync(userId);
             if (user == null)
                 return View("Error");
@@ -203,6 +217,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> VerifyEmailCode(VerifyEmailViewModel model)
         {
             if (!ModelState.IsValid)
@@ -210,15 +225,16 @@ namespace LushThreads.Web.Areas.Customer.Controllers
 
             var (success, errorMessage, user) = await _accountService.ConfirmEmailAsync(model.UserId, model.Code);
 
-            if (!success)
+            if (!success || user == null)
             {
-                ModelState.AddModelError(string.Empty, errorMessage);
+                ModelState.AddModelError(string.Empty, errorMessage ?? "Invalid or expired code.");
                 return View(model);
             }
 
             // Auto sign in after confirmation
             await _signInManager.SignInAsync(user, isPersistent: false);
-            await _accountService.TrackUserDeviceAsync(user, HttpContext);
+            var deviceToken = await _accountService.TrackUserDeviceAsync(user, GetClientRequestInfo());
+            PersistDeviceTokenCookie(deviceToken);
 
             return RedirectToAction("EmailConfirmationSuccess");
         }
@@ -228,21 +244,26 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         [EnableRateLimiting("auth")]
         public async Task<IActionResult> ResendEmailCode(string email)
         {
-            var (success, errorMessage, newCode) = await _accountService.ResendEmailVerificationCodeAsync(email);
+            var (success, errorMessage, newCode, user) = await _accountService.ResendEmailVerificationCodeAsync(email);
 
             if (!success)
             {
                 TempData["ErrorMessage"] = errorMessage;
-                return RedirectToAction("VerifyEmailCode", new { email });
+                return user != null
+                    ? RedirectToAction("VerifyEmailCode", new { userId = user.Id })
+                    : RedirectToAction("Login");
             }
 
-            var user = await _userManager.FindByEmailAsync(email);
-            var verificationLink = Url.Action("VerifyEmailCode", "Account", new { userId = user.Id }, HttpContext.Request.Scheme);
-            var emailBody = _emailTemplateService.GenerateEmailConfirmationEmail(user, newCode);
-            await _emailSender.SendEmailAsync(user.Email, "Email Confirmation Code", emailBody);
+            if (user != null && !string.IsNullOrEmpty(newCode))
+            {
+                var emailBody = _emailTemplateService.GenerateEmailConfirmationEmail(user, newCode);
+                await _emailSender.SendEmailAsync(user.Email!, "Email Confirmation Code", emailBody);
+                TempData["Message"] = "A new code has been sent to your email.";
+                return RedirectToAction("VerifyEmailCode", new { userId = user.Id });
+            }
 
-            TempData["Message"] = "A new code has been sent to your email.";
-            return RedirectToAction("VerifyEmailCode", new { userId = user.Id });
+            TempData["Message"] = "If the account exists, a new code has been sent.";
+            return RedirectToAction("Login");
         }
 
         [HttpGet]
@@ -269,21 +290,24 @@ namespace LushThreads.Web.Areas.Customer.Controllers
             if (!ModelState.IsValid)
                 return View(model);
 
-            var (success, errorMessage, resetCode, resetToken) = await _accountService.InitiateForgotPasswordAsync(model.Email, HttpContext);
+            var (success, errorMessage, user, resetCode) = await _accountService.InitiateForgotPasswordAsync(model.Email);
 
             if (!success)
             {
-                ModelState.AddModelError(string.Empty, errorMessage);
+                ModelState.AddModelError(string.Empty, errorMessage ?? "Unable to process request.");
                 return View(model);
             }
 
-            var resetLink = Url.Action("ResetPassword", "Account", new { email = model.Email, code = resetToken }, HttpContext.Request.Scheme);
-            var user = await _userManager.FindByEmailAsync(model.Email);
-            var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
-            var deviceName = System.Net.Dns.GetHostName();
+            if (user != null && !string.IsNullOrEmpty(resetCode))
+            {
+                var verifyLink = _publicBaseUrlResolver.BuildAbsoluteUrl(Request, Url.Action("VerifyResetCode", "Account", new { email = model.Email }));
+                var ipAddress = GetClientIpAddress();
+                var deviceName = Request.Headers["User-Agent"].ToString();
+                if (string.IsNullOrWhiteSpace(deviceName)) deviceName = "Unknown Device";
 
-            var emailBody = _emailTemplateService.GenerateForgotPasswordEmail(user, ipAddress, deviceName, DateTime.UtcNow, resetCode, resetLink);
-            await _emailSender.SendEmailAsync(user.Email, "Password Reset Code", emailBody);
+                var emailBody = _emailTemplateService.GenerateForgotPasswordEmail(user, ipAddress, deviceName, DateTime.UtcNow, resetCode, verifyLink);
+                await _emailSender.SendEmailAsync(user.Email!, "Password Reset Code", emailBody);
+            }
 
             return RedirectToAction("VerifyResetCode", new { email = model.Email });
         }
@@ -296,20 +320,21 @@ namespace LushThreads.Web.Areas.Customer.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> VerifyResetCode(VerifyCodeViewModel model)
         {
             if (!ModelState.IsValid)
                 return View(model);
 
-            var (success, errorMessage, email) = await _accountService.VerifyResetCodeAsync(model.Email, model.Code);
+            var (success, errorMessage, email, resetToken) = await _accountService.VerifyResetCodeAsync(model.Email, model.Code);
 
-            if (!success)
+            if (!success || string.IsNullOrEmpty(resetToken))
             {
-                ModelState.AddModelError(string.Empty, errorMessage);
+                ModelState.AddModelError(string.Empty, errorMessage ?? "Invalid or expired code.");
                 return View(model);
             }
 
-            return RedirectToAction("ResetPassword", new { email });
+            return RedirectToAction("ResetPassword", new { email, token = resetToken });
         }
 
         [HttpPost]
@@ -317,7 +342,7 @@ namespace LushThreads.Web.Areas.Customer.Controllers
         [EnableRateLimiting("auth")]
         public async Task<IActionResult> ResendResetCode(string email)
         {
-            var (success, errorMessage, newCode) = await _accountService.ResendPasswordResetCodeAsync(email);
+            var (success, errorMessage, user, newCode) = await _accountService.ResendPasswordResetCodeAsync(email);
 
             if (!success)
             {
@@ -325,36 +350,46 @@ namespace LushThreads.Web.Areas.Customer.Controllers
                 return RedirectToAction("VerifyResetCode", new { email });
             }
 
-            var user = await _userManager.FindByEmailAsync(email);
-            var resetLink = Url.Action("ResetPassword", "Account", new { email }, HttpContext.Request.Scheme);
-            var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
-            var deviceName = System.Net.Dns.GetHostName();
+            if (user != null && !string.IsNullOrEmpty(newCode))
+            {
+                var verifyLink = _publicBaseUrlResolver.BuildAbsoluteUrl(Request, Url.Action("VerifyResetCode", "Account", new { email }));
+                var ipAddress = GetClientIpAddress();
+                var deviceName = Request.Headers["User-Agent"].ToString();
+                if (string.IsNullOrWhiteSpace(deviceName)) deviceName = "Unknown Device";
 
-            var emailBody = _emailTemplateService.GenerateForgotPasswordEmail(user, ipAddress, deviceName, DateTime.UtcNow, newCode, resetLink);
-            await _emailSender.SendEmailAsync(user.Email, "Password Reset Code", emailBody);
+                var emailBody = _emailTemplateService.GenerateForgotPasswordEmail(user, ipAddress, deviceName, DateTime.UtcNow, newCode, verifyLink);
+                await _emailSender.SendEmailAsync(user.Email!, "Password Reset Code", emailBody);
+            }
 
             TempData["Message"] = "A new code has been sent to your email.";
             return RedirectToAction("VerifyResetCode", new { email });
         }
 
         [HttpGet]
-        public IActionResult ResetPassword(string email)
+        public IActionResult ResetPassword(string email, string token)
         {
-            return View(new ResetPasswordViewModel { Email = email });
+            if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(token))
+            {
+                TempData["ErrorMessage"] = "Invalid or expired password reset link.";
+                return RedirectToAction("ForgotPassword");
+            }
+
+            return View(new ResetPasswordViewModel { Email = email, Token = token });
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> ResetPassword(ResetPasswordViewModel model)
         {
             if (!ModelState.IsValid)
                 return View(model);
 
-            var (success, errorMessage) = await _accountService.ResetPasswordAsync(model.Email, model.NewPassword);
+            var (success, errorMessage) = await _accountService.ResetPasswordAsync(model.Email, model.Token, model.NewPassword);
 
             if (!success)
             {
-                ModelState.AddModelError(string.Empty, errorMessage);
+                ModelState.AddModelError(string.Empty, errorMessage ?? "Failed to reset password.");
                 return View(model);
             }
 
@@ -373,31 +408,33 @@ namespace LushThreads.Web.Areas.Customer.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult ExternalLogin(string provider, string returnUrl = null, bool isPopup = false)
+        public IActionResult ExternalLogin(string provider, string? returnUrl = null, bool isPopup = false, bool rememberMe = false)
         {
-            var redirectUrl = Url.Action("ExternalLoginCallback", "Account", new { returnUrl, isPopup });
+            var redirectUrl = Url.Action("ExternalLoginCallback", "Account", new { returnUrl, isPopup, rememberMe });
             var properties = _signInManager.ConfigureExternalAuthenticationProperties(provider, redirectUrl);
+            properties.IsPersistent = rememberMe;
             return Challenge(properties, provider);
         }
 
         [HttpGet]
-        public async Task<IActionResult> ExternalLoginCallback(string returnUrl = null, string remoteError = null, bool isPopup = false)
+        public async Task<IActionResult> ExternalLoginCallback(string? returnUrl = null, string? remoteError = null, bool isPopup = false, bool rememberMe = false)
         {
             returnUrl = returnUrl ?? Url.Content("~/");
 
-            var (success, errorMessage, user, provider, callbackReturnUrl) = await _accountService.HandleExternalLoginCallbackAsync(returnUrl, remoteError);
+            var (success, errorMessage, user, provider, callbackReturnUrl) = await _accountService.HandleExternalLoginCallbackAsync(returnUrl, remoteError, rememberMe);
 
             if (!success || user == null)
             {
                 TempData["ErrorMessage"] = errorMessage ?? "External login failed.";
                 if (isPopup)
                 {
-                    return PopupCallbackResult("external-login-error", Url.Action("Login", "Account"));
+                    return PopupCallbackResult("external-login-error", Url.Action("Login", "Account") ?? "/Customer/Account/Login");
                 }
                 return RedirectToAction("Login");
             }
 
-            await _accountService.TrackUserDeviceAsync(user, HttpContext);
+            var deviceToken = await _accountService.TrackUserDeviceAsync(user, GetClientRequestInfo());
+            PersistDeviceTokenCookie(deviceToken);
             var safeReturnUrl = await GetPostLoginRedirectUrlAsync(user, callbackReturnUrl);
 
             if (isPopup)

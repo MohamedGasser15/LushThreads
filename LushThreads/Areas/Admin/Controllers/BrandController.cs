@@ -76,7 +76,7 @@ namespace LushThreads.Web.Areas.Admin.Controllers
         /// <returns>Redirects to Index on success, or returns the view with errors.</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Upsert(Brand obj)
+        public async Task<IActionResult> Upsert([Bind("Brand_Id,Brand_Name")] Brand obj)
         {
             // Step 1: Retrieve the current user
             var user = await _userManager.GetUserAsync(User);
@@ -92,20 +92,19 @@ namespace LushThreads.Web.Areas.Admin.Controllers
                 // Step 3: Perform create or update via service
                 if (obj.Brand_Id == 0)
                 {
-                    await _brandService.CreateBrandAsync(obj, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString());
+                    await _brandService.CreateBrandAsync(obj, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown");
                     TempData["Success"] = "Brand Added successfully";
                 }
                 else
                 {
-                    await _brandService.UpdateBrandAsync(obj, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString());
+                    await _brandService.UpdateBrandAsync(obj, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown");
                     TempData["Success"] = $"'{obj.Brand_Name}' Brand updated successfully";
                 }
 
                 return RedirectToAction(nameof(Index));
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                // Log exception if needed; service already logs, but we can add controller-level logging.
                 TempData["Error"] = "An error occurred while saving the brand.";
                 return View(obj);
             }
@@ -116,6 +115,8 @@ namespace LushThreads.Web.Areas.Admin.Controllers
         /// </summary>
         /// <param name="id">The ID of the brand to delete.</param>
         /// <returns>Redirects to Index with a success or error message.</returns>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Delete(int id)
         {
             var user = await _userManager.GetUserAsync(User);
@@ -124,10 +125,10 @@ namespace LushThreads.Web.Areas.Admin.Controllers
 
             try
             {
-                await _brandService.DeleteBrandAsync(id, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString());
+                await _brandService.DeleteBrandAsync(id, user.Id, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown");
                 TempData["Success"] = "Brand deleted successfully!";
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 TempData["Error"] = "Oops! Something went wrong. Please try again.";
             }
